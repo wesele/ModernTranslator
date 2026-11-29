@@ -2,6 +2,10 @@ import { a as ShowType } from "./showType.js";
 import { VI as ServiceId } from "./services.js";
 import { $, T as contextMenuActionList } from "./contextMenuActions.js";
 import {
+  DEFAULT_CLASSROOM_BATCH_MAX_CHARS,
+  DEFAULT_CLASSROOM_BATCH_MAX_CUES,
+} from "../classroomSections.js";
+import {
   DEFAULT_OFFICIAL_LLM_MAX_CONCURRENCY,
   OFFICIAL_LLM_BASE_URL,
 } from "../openaiUtils.js";
@@ -96,6 +100,8 @@ const defaultOptions = {
   customOpenAIServices: [],
   bilibiliVideoIntegration: true,
   youtubeVideoIntegration: true,
+  classroomBatchMaxCues: DEFAULT_CLASSROOM_BATCH_MAX_CUES,
+  classroomBatchMaxChars: DEFAULT_CLASSROOM_BATCH_MAX_CHARS,
 };
 
 const secondaryOptions = {

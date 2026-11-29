@@ -27,9 +27,23 @@ import {
   resolveOfficialQuotaOrigin,
 } from "../shared/openaiUtils.js";
 import {
+  DEFAULT_CLASSROOM_BATCH_MAX_CHARS,
+  DEFAULT_CLASSROOM_BATCH_MAX_CUES,
+  MAX_CLASSROOM_BATCH_MAX_CHARS,
+  MAX_CLASSROOM_BATCH_MAX_CUES,
+  MIN_CLASSROOM_BATCH_MAX_CHARS,
+  MIN_CLASSROOM_BATCH_MAX_CUES,
+  normalizeClassroomBatchMaxChars,
+  normalizeClassroomBatchMaxCues,
+} from "../shared/classroomSections.js";
+import {
   fetchOfficialModelPerfDetail,
   fetchOfficialModelsMetadata,
 } from "../shared/officialModelMetrics.js";
+import {
+  fetchOpenAIChatWithNoThinking,
+  stripThinkingTags,
+} from "../shared/llmThinkingConfig.js";
 import { UiLanguageSelect } from "../components/UiLanguageSelect.jsx";
 import { UI_LOCALE_TO_BCP47, useI18n } from "../shared/i18n/index.js";
 import {
@@ -74,6 +88,8 @@ const SETTINGS_STORAGE_DEFAULTS = pick(defaultOptions, [
   "customOpenAIServices",
   "bilibiliVideoIntegration",
   "youtubeVideoIntegration",
+  "classroomBatchMaxCues",
+  "classroomBatchMaxChars",
 ]);
 
 const TEST_PROBE_BY_LOCALE = {
@@ -123,6 +139,70 @@ function UsageToggleCard({ checked, onToggle, isPageDefault, onTogglePageDefault
           className={`ndt-switch ${isPageDefault ? "is-checked" : ""}`}
           onClick={onTogglePageDefault}
         />
+      </div>
+    </div>
+  );
+}
+
+function OtherNumericSettingRow({
+  icon,
+  title,
+  description,
+  value,
+  defaultValue,
+  min,
+  max,
+  step,
+  unit,
+  onChange,
+}) {
+  const [text, setText] = React.useState(String(value));
+
+  React.useEffect(() => {
+    setText(String(value));
+  }, [value]);
+
+  const clampValue = (raw) => {
+    const num = parseInt(raw, 10);
+    if (!Number.isFinite(num)) return defaultValue;
+    return Math.min(max, Math.max(min, num));
+  };
+
+  return (
+    <div className="usage-row is-feature-row">
+      <div className="feature-row-left">
+        <span className="feature-row-icon is-classroom" aria-hidden="true">
+          {icon}
+        </span>
+        <div className="usage-row-text">
+          <span className="usage-row-title">{title}</span>
+          <span className="usage-row-desc">{description}</span>
+        </div>
+      </div>
+      <div className="other-number-input-wrap">
+        <input
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          aria-label={title}
+          className="other-number-input"
+          value={text}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setText(raw);
+            const num = parseInt(raw, 10);
+            if (Number.isFinite(num) && num >= min && num <= max) {
+              onChange(num);
+            }
+          }}
+          onBlur={() => {
+            const clamped = clampValue(text);
+            setText(String(clamped));
+            onChange(clamped);
+          }}
+        />
+        <span className="other-number-unit">{unit}</span>
       </div>
     </div>
   );
@@ -786,10 +866,10 @@ async function runOpenAIConnectionTest({ baseUrl, apiKey, model, requireKey, loc
   }
 
   const startedAt = performance.now();
-  const res = await fetch(endpoint, {
-    method: "POST",
+  const { response: res } = await fetchOpenAIChatWithNoThinking({
+    endpoint,
     headers,
-    body: JSON.stringify({
+    body: {
       model: trimmedModel,
       messages: [
         {
@@ -797,13 +877,13 @@ async function runOpenAIConnectionTest({ baseUrl, apiKey, model, requireKey, loc
           content: `Translate to ${probe.promptLang} only: ${probe.sourceText}`,
         },
       ],
-    }),
+    },
   });
   if (!res.ok) {
     throw new Error(await readApiErrorDetail(res));
   }
   const json = await res.json();
-  const output = json?.choices?.[0]?.message?.content?.trim();
+  const output = stripThinkingTags(json?.choices?.[0]?.message?.content || "");
   if (!output) {
     throw new Error(t("settings.testEmptyOutput"));
   }
@@ -945,6 +1025,8 @@ function SettingsApp() {
   const darkMode = settings?.darkMode || SETTINGS_STORAGE_DEFAULTS.darkMode;
   const bilibiliVideoIntegration = settings?.bilibiliVideoIntegration !== false;
   const youtubeVideoIntegration = settings?.youtubeVideoIntegration !== false;
+  const classroomBatchMaxCues = normalizeClassroomBatchMaxCues(settings?.classroomBatchMaxCues);
+  const classroomBatchMaxChars = normalizeClassroomBatchMaxChars(settings?.classroomBatchMaxChars);
 
   const officialBaseUrl =
     settings?.officialLLMBaseUrl ?? OFFICIAL_LLM_BASE_URL;
@@ -2084,6 +2166,41 @@ function SettingsApp() {
                 }
               />
             </div>
+          </div>
+        </section>
+
+        <section className="other-settings-section">
+          <div className="other-section-title">{t("settings.otherClassroomSection")}</div>
+          <div className="other-switch-list">
+            <OtherNumericSettingRow
+              icon={<Icon icon="list-columns" size={16} />}
+              title={t("settings.classroomBatchMaxCuesTitle")}
+              description={t("settings.classroomBatchMaxCuesDesc", {
+                defaultCount: DEFAULT_CLASSROOM_BATCH_MAX_CUES,
+              })}
+              value={classroomBatchMaxCues}
+              defaultValue={DEFAULT_CLASSROOM_BATCH_MAX_CUES}
+              min={MIN_CLASSROOM_BATCH_MAX_CUES}
+              max={MAX_CLASSROOM_BATCH_MAX_CUES}
+              step={50}
+              unit={t("settings.cuesUnit")}
+              onChange={(val) => updateStorage({ classroomBatchMaxCues: val })}
+            />
+
+            <OtherNumericSettingRow
+              icon={<Icon icon="document" size={16} />}
+              title={t("settings.classroomBatchMaxCharsTitle")}
+              description={t("settings.classroomBatchMaxCharsDesc", {
+                defaultCount: DEFAULT_CLASSROOM_BATCH_MAX_CHARS,
+              })}
+              value={classroomBatchMaxChars}
+              defaultValue={DEFAULT_CLASSROOM_BATCH_MAX_CHARS}
+              min={MIN_CLASSROOM_BATCH_MAX_CHARS}
+              max={MAX_CLASSROOM_BATCH_MAX_CHARS}
+              step={1000}
+              unit={t("settings.charsUnit")}
+              onChange={(val) => updateStorage({ classroomBatchMaxChars: val })}
+            />
           </div>
         </section>
       </div>

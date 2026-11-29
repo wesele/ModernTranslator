@@ -11,6 +11,10 @@ import {
 import { runWithLlmConcurrency } from "./llmConcurrency.js";
 import { extractApiErrorMessage, isRateLimitOrOverload } from "../shared/llmErrorUtils.js";
 import {
+  fetchOpenAIChatWithNoThinking,
+  stripThinkingTags,
+} from "../shared/llmThinkingConfig.js";
+import {
   getLocalizedLanguageName,
   getServiceDisplayName,
   ensureLocaleReady,
@@ -23,11 +27,22 @@ import {
   cleanSubtitleCues,
   computeSectionVocabTarget,
   estimateUniqueLexicalUnits,
+  normalizeClassroomBatchMaxChars,
+  normalizeClassroomBatchMaxCues,
   splitSectionIntoBatches,
 } from "../shared/classroomSections.js";
 
 const CLASSROOM_CACHE_LIMIT = 64;
 const classroomCache = new Map();
+const QUIZ_CACHE_LIMIT = 32;
+const quizCache = new Map();
+const QUIZ_QUESTION_COUNT = 10;
+const VALID_QUIZ_TYPES = new Set([
+  "context_meaning",
+  "fill_blank",
+  "true_false",
+  "comprehension",
+]);
 
 function safePost(port, msg) {
   try {
@@ -128,8 +143,7 @@ ${transcript}`;
 }
 
 function stripThinkAndFences(rawText) {
-  let text = String(rawText || "").trim();
-  text = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  let text = stripThinkingTags(String(rawText || ""));
   const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch && fenceMatch[1]) {
     text = fenceMatch[1].trim();
@@ -137,9 +151,9 @@ function stripThinkAndFences(rawText) {
   return text;
 }
 
-function salvageTruncatedItems(text) {
-  const itemsStart = text.indexOf('"items"');
-  const arrayStart = itemsStart >= 0 ? text.indexOf("[", itemsStart) : text.indexOf("[");
+function salvageArrayObjects(text, fieldName = "items", isValidObj = (obj) => Boolean(obj?.term)) {
+  const fieldStart = text.indexOf(`"${fieldName}"`);
+  const arrayStart = fieldStart >= 0 ? text.indexOf("[", fieldStart) : text.indexOf("[");
   if (arrayStart < 0) return [];
 
   const results = [];
@@ -173,7 +187,7 @@ function salvageTruncatedItems(text) {
         const snippet = text.slice(objStart, i + 1);
         try {
           const parsed = JSON.parse(snippet);
-          if (parsed && parsed.term) {
+          if (parsed && isValidObj(parsed)) {
             results.push(parsed);
           }
         } catch {
@@ -184,6 +198,10 @@ function salvageTruncatedItems(text) {
     }
   }
   return results;
+}
+
+function salvageTruncatedItems(text) {
+  return salvageArrayObjects(text, "items", (obj) => Boolean(obj?.term));
 }
 
 function parseClassroomJson(rawContent) {
@@ -563,7 +581,11 @@ async function consumeClassroomSSE(response, onDelta, signal) {
   return accumulated;
 }
 
-async function requestClassroomCompletion(llmCfg, prompt, { signal, onDelta } = {}) {
+async function requestClassroomCompletion(
+  llmCfg,
+  prompt,
+  { signal, onDelta, temperature = 0.3 } = {}
+) {
   const headers = { "Content-Type": "application/json" };
   if (llmCfg.apiKey) {
     headers.Authorization = `Bearer ${llmCfg.apiKey}`;
@@ -583,12 +605,12 @@ async function requestClassroomCompletion(llmCfg, prompt, { signal, onDelta } = 
   const useStream = Boolean(onDelta && llmCfg.streamEnabled !== false);
   let res;
   try {
-    res = await fetch(llmCfg.endpoint, {
-      method: "POST",
+    ({ response: res } = await fetchOpenAIChatWithNoThinking({
+      endpoint: llmCfg.endpoint,
       headers,
-      body: JSON.stringify({
+      body: {
         model: llmCfg.model,
-        temperature: 0.3,
+        temperature,
         stream: useStream,
         messages: [
           {
@@ -601,9 +623,9 @@ async function requestClassroomCompletion(llmCfg, prompt, { signal, onDelta } = 
             content: prompt,
           },
         ],
-      }),
+      },
       signal: controller.signal,
-    });
+    }));
   } catch (err) {
     clearTimeout(timeoutId);
     signal?.removeEventListener("abort", onExternalAbort);
@@ -731,15 +753,19 @@ function createStreamingProgressScanner(batchCues) {
   };
 }
 
+function setBoundedCacheEntry(cache, limit, key, value) {
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  cache.set(key, value);
+  while (cache.size > limit) {
+    const oldestKey = cache.keys().next().value;
+    cache.delete(oldestKey);
+  }
+}
+
 function setCacheEntry(key, value) {
-  if (classroomCache.has(key)) {
-    classroomCache.delete(key);
-  }
-  classroomCache.set(key, value);
-  while (classroomCache.size > CLASSROOM_CACHE_LIMIT) {
-    const oldestKey = classroomCache.keys().next().value;
-    classroomCache.delete(oldestKey);
-  }
+  setBoundedCacheEntry(classroomCache, CLASSROOM_CACHE_LIMIT, key, value);
 }
 
 export async function extractClassroomVocabulary(
@@ -775,15 +801,19 @@ export async function extractClassroomVocabulary(
       };
     }
 
-    const storedDest = await chrome.storage.local.get({
+    const storedPrefs = await chrome.storage.local.get({
       destination: defaultOptions.destination,
       pageTrsDest: defaultOptions.pageTrsDest,
+      classroomBatchMaxCues: defaultOptions.classroomBatchMaxCues,
+      classroomBatchMaxChars: defaultOptions.classroomBatchMaxChars,
     });
     const resolvedTarget =
       String(targetLanguage || "").trim() ||
-      storedDest.pageTrsDest?.[0] ||
-      storedDest.destination ||
+      storedPrefs.pageTrsDest?.[0] ||
+      storedPrefs.destination ||
       "中文(简体)";
+    const maxBatchCues = normalizeClassroomBatchMaxCues(storedPrefs.classroomBatchMaxCues);
+    const maxBatchChars = normalizeClassroomBatchMaxChars(storedPrefs.classroomBatchMaxChars);
 
     const llmCfg = await resolveLlmConfig(apiCode);
     const ratio = Math.min(50, Math.max(5, Number(difficultyRatio) || 20));
@@ -796,6 +826,7 @@ export async function extractClassroomVocabulary(
       resolvedTarget,
       llmCfg.apiCode,
       llmCfg.model,
+      `${maxBatchCues}x${maxBatchChars}`,
     ].join("::");
 
     if (!forceRefresh && classroomCache.has(cacheKey)) {
@@ -823,7 +854,10 @@ export async function extractClassroomVocabulary(
       ratio,
       Boolean(isMultiSection)
     );
-    const batches = splitSectionIntoBatches(cleanedCues);
+    const batches = splitSectionIntoBatches(cleanedCues, {
+      maxCues: maxBatchCues,
+      maxChars: maxBatchChars,
+    });
     const totalCues = cleanedCues.length;
 
     const emitProgress = (info) => {
@@ -1039,6 +1073,478 @@ export async function extractClassroomVocabulary(
   }
 }
 
+function sampleCuesForQuiz(cleanedCues, maxCues = 220, maxChars = 15000) {
+  if (!Array.isArray(cleanedCues) || cleanedCues.length === 0) return [];
+  let totalChars = 0;
+  for (const cue of cleanedCues) totalChars += cue.content.length;
+  if (cleanedCues.length <= maxCues && totalChars <= maxChars) {
+    return cleanedCues;
+  }
+
+  const windowCount = Math.min(6, Math.max(3, Math.ceil(cleanedCues.length / 40)));
+  const cuesPerWindow = Math.max(8, Math.floor(maxCues / windowCount));
+  const charBudgetPerWindow = Math.max(800, Math.floor(maxChars / windowCount));
+  const step = cleanedCues.length / windowCount;
+
+  const sampled = [];
+  const usedIdx = new Set();
+  for (let w = 0; w < windowCount; w += 1) {
+    const winStart = Math.floor(w * step);
+    const winEnd = w === windowCount - 1 ? cleanedCues.length : Math.floor((w + 1) * step);
+    const center = Math.floor((winStart + winEnd) / 2);
+    const half = Math.floor(cuesPerWindow / 2);
+    const start = Math.max(winStart, Math.min(winEnd - cuesPerWindow, center - half));
+    let winChars = 0;
+    for (let i = Math.max(0, start); i < winEnd && sampled.length < maxCues; i += 1) {
+      if (usedIdx.has(i)) continue;
+      const cue = cleanedCues[i];
+      if (winChars + cue.content.length > charBudgetPerWindow && winChars > 0) break;
+      usedIdx.add(i);
+      sampled.push(cue);
+      winChars += cue.content.length;
+    }
+  }
+  return sampled;
+}
+
+function buildQuizPrompt({
+  transcript,
+  videoTitle,
+  platform = "bilibili",
+  trackLabel,
+  trackLang,
+  targetLanguage,
+  vocabTerms = [],
+  avoidPrompts = [],
+}) {
+  const platformName = platform === "youtube" ? "YouTube" : "B 站";
+  const targetEn = getLocalizedLanguageName(targetLanguage || "中文(简体)", "en");
+  const targetDesc =
+    targetEn && targetEn !== targetLanguage
+      ? `${targetLanguage || "中文(简体)"} (${targetEn})`
+      : targetLanguage || "中文(简体)";
+
+  const vocabLine =
+    Array.isArray(vocabTerms) && vocabTerms.length > 0
+      ? `\n用户刚在「课前预习」中浏览过的重点词汇（可自然融入 3–4 题，制造“刚学过就考到”的惊喜感）：${vocabTerms
+          .slice(0, 24)
+          .join("、")}`
+      : "";
+
+  const avoidLine =
+    Array.isArray(avoidPrompts) && avoidPrompts.length > 0
+      ? `\n6. 用户点击了“再测一套新题”，请避开以下已出过的题目/考点，换新角度与新词句出题：\n${avoidPrompts
+          .slice(0, 12)
+          .map((p, idx) => `   - ${idx + 1}. ${p}`)
+          .join("\n")}`
+      : "";
+
+  const isArabicTrack =
+    hasArabicScript(transcript) ||
+    /(?:^|[-_\s])(ar|ara)(?:$|[-_\s])|阿拉伯|arabic|العربية|عربي/i.test(
+      `${trackLang || ""} ${trackLabel || ""}`
+    );
+  const arabicNote = isArabicTrack
+    ? `\n- 阿拉伯语特别说明：quote 与 fill_blank 中的原语文本请直接保留字幕原貌；detectedLanguage 请填写「阿拉伯语」。`
+    : "";
+
+  return `你是一位风趣、擅长鼓励学生的外语视频学习教练。用户刚刚在 ${platformName} 看完了一部外语视频，想通过「课后测验」轻松检验一下学习效果。
+
+视频标题：${videoTitle || "未命名视频"}
+字幕轨道：${trackLabel || trackLang || "未知语言"}
+讲解与选项语言：${targetDesc}${vocabLine}
+
+请紧扣下方视频字幕内容，设计**正好 10 道趣味课后测验题**。
+
+核心出题原则（非常重要）：
+1. **轻松有趣、提升成就感为主**：8 道题设计得友好直观、贴近视频真实场景，让认真看过视频的学习者大概率能拿 7–9 分；同时安排 2 道稍微细一点的“趣味小彩蛋/细节挑战题”（标记 "isChallenge": true），留下一点点“原来还能这样理解/下次再注意这个细节”的待提高空间。
+2. **固定 4 种题型搭配（共 10 题）**：
+   - 第 1–3 题：type 为 "context_meaning"（语境猜词）。摘录一句视频原话作 quote，选中其中 1 个有价值的词汇或地道短语作 focusTerm，在 prompt 中用 ${targetDesc} 提问它在语境中的含义，提供 4 个 ${targetDesc} 选项（1个准确 + 3个有趣但合理的干扰项）。
+   - 第 4–6 题：type 为 "fill_blank"（金句填空）。选一句地道有趣的字幕原句，把其中的关键表达（focusTerm / surfaceForm）挖空替换为 "_____" 放在 prompt 中；在 hint 字段给出整句话的 ${targetDesc} 译文提示（注意不要在 hint 里直接泄露外语原词）；提供 4 个视频原语选项（第1个放正确答案，其余3个放同词性/形近或语境干扰项）。
+   - 第 7–8 题：type 为 "true_false"（快问快答判断）。用 ${targetDesc} 写一句关于视频中某个表达含义、用法或剧情细节的趣味判断陈述放在 prompt；correctIndex 为 0 表示“确实如此（正确）”，1 表示“并非如此（错误）”，options 留空数组 [] 即可。请保证 2 题一真一假或自然分布，并附上原句 quote 作依据。
+   - 第 9–10 题：type 为 "comprehension"（剧情/语感理解，其中至少第 10 题设 "isChallenge": true）。用 ${targetDesc} 提问说话人这段话的言外之意、态度、幽默点或核心观点，提供 4 个 ${targetDesc} 选项。
+3. **点评要像朋友鼓励**：每道题的 funNote 用 ${targetDesc} 写 1–2 句温暖、风趣的解析，答对时更有爽感，答错时也不会觉得受挫。
+4. **严格只输出合法 JSON**，不要输出任何 Markdown 注释或额外说明文字。
+5. focusTerm 与 focusTermTranslation 请尽量填写（方便用户一键把生词收进单词本），若某道理解题无特定词汇可留空字符串。${avoidLine}
+
+JSON 结构如下：
+{
+  "detectedLanguage": "字幕语言名称（如 英语 / 日语 / 西班牙语 / 法语 / 阿拉伯语 等）",
+  "themeSummary": "用 ${targetDesc} 一句话轻快总结本次测验涵盖的视频亮点",
+  "questions": [
+    {
+      "type": "context_meaning | fill_blank | true_false | comprehension",
+      "prompt": "题目题干（fill_blank 时为带 _____ 的原语字幕句）",
+      "hint": "fill_blank 时填该句的 ${targetDesc} 译文提示，其他题型可留空字符串",
+      "quote": "对应的视频字幕原句（不要带时间戳，直接摘自下方字幕）",
+      "focusTerm": "本题核心词/短语原形（video language）",
+      "surfaceForm": "字幕中实际出现的词形（如无变化可同 focusTerm）",
+      "focusTermTranslation": "focusTerm 的简明 ${targetDesc} 释义",
+      "options": ["选项1", "选项2", "选项3", "选项4"],
+      "correctIndex": 0,
+      "funNote": "1–2句风趣鼓励的 ${targetDesc} 解析",
+      "isChallenge": false
+    }
+  ]
+}
+
+注意：
+- questions 数组必须恰好包含 10 道题。
+- 字符串内双引号务必正确转义，确保 JSON 完全合法。${arabicNote}
+
+以下是视频字幕片段：
+${transcript}`;
+}
+
+function parseQuizJson(rawContent) {
+  const cleaned = stripThinkAndFences(rawContent);
+  if (!cleaned) {
+    throw new Error(t("classroom.errEmptyLlmResponse"));
+  }
+
+  const tryDirect = (candidate) => {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      return null;
+    }
+  };
+
+  let parsed = tryDirect(cleaned);
+  if (!parsed) {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      parsed = tryDirect(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+  }
+  if (parsed && Array.isArray(parsed)) {
+    parsed = { questions: parsed };
+  }
+
+  if (!parsed || !Array.isArray(parsed.questions)) {
+    const salvaged = salvageArrayObjects(
+      cleaned,
+      "questions",
+      (obj) => Boolean(obj?.prompt && obj?.type)
+    );
+    if (salvaged.length > 0) {
+      const langMatch = cleaned.match(/"detectedLanguage"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+      const themeMatch = cleaned.match(/"themeSummary"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+      parsed = {
+        detectedLanguage: langMatch ? langMatch[1] : "",
+        themeSummary: themeMatch ? themeMatch[1] : "",
+        questions: salvaged,
+      };
+    }
+  }
+
+  if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+    throw new Error(t("classroom.quizErrParseFailed"));
+  }
+
+  return parsed;
+}
+
+function shuffleOptionsWithCorrect(options, correctIndex) {
+  const tagged = options.map((text, idx) => ({ text, isCorrect: idx === correctIndex }));
+  for (let i = tagged.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [tagged[i], tagged[j]] = [tagged[j], tagged[i]];
+  }
+  const nextIndex = Math.max(
+    0,
+    tagged.findIndex((item) => item.isCorrect)
+  );
+  return {
+    options: tagged.map((item) => item.text),
+    correctIndex: nextIndex,
+  };
+}
+
+function normalizeQuizQuestions(rawQuestions, cleanedCues) {
+  const normalized = [];
+
+  for (const raw of rawQuestions) {
+    if (!raw || typeof raw !== "object") continue;
+    const rawType = String(raw.type || "").trim().toLowerCase();
+    const type = VALID_QUIZ_TYPES.has(rawType) ? rawType : "context_meaning";
+    const prompt = String(raw.prompt || raw.question || "").trim();
+    if (!prompt) continue;
+
+    let options = [];
+    let correctIndex = 0;
+
+    if (type === "true_false") {
+      const rawIdx = Number(raw.correctIndex);
+      const isFalse =
+        rawIdx === 1 ||
+        raw.answer === false ||
+        raw.isTrue === false ||
+        String(raw.correctAnswer || "").toLowerCase() === "false";
+      options = ["__TRUE__", "__FALSE__"];
+      correctIndex = isFalse ? 1 : 0;
+    } else {
+      const rawOptions = Array.isArray(raw.options)
+        ? raw.options.map((opt) => String(opt || "").trim()).filter(Boolean)
+        : [];
+      if (rawOptions.length < 2) continue;
+      const boundedIdx = Number.isFinite(Number(raw.correctIndex))
+        ? Math.min(rawOptions.length - 1, Math.max(0, Math.round(Number(raw.correctIndex))))
+        : 0;
+      const shuffled = shuffleOptionsWithCorrect(rawOptions.slice(0, 4), boundedIdx);
+      options = shuffled.options;
+      correctIndex = shuffled.correctIndex;
+    }
+
+    const focusTerm = String(raw.focusTerm || raw.term || "").trim();
+    const surfaceForm = String(raw.surfaceForm || "").trim();
+    const quote = String(raw.quote || raw.videoQuote || "").trim();
+    const matched = findMatchingCueWithIndex(cleanedCues, {
+      videoQuote: quote,
+      surfaceForm,
+      term: focusTerm,
+    });
+
+    normalized.push({
+      id: `q_${normalized.length}_${Math.random().toString(36).slice(2, 6)}`,
+      number: normalized.length + 1,
+      type,
+      prompt,
+      hint: String(raw.hint || "").trim(),
+      quote: quote || matched?.cue?.content || "",
+      videoTime: matched?.cue ? matched.cue.from : null,
+      focusTerm,
+      surfaceForm,
+      focusTermTranslation: String(raw.focusTermTranslation || raw.translation || "").trim(),
+      options,
+      correctIndex,
+      funNote: String(raw.funNote || raw.explanation || "").trim(),
+      isChallenge: Boolean(raw.isChallenge),
+    });
+
+    if (normalized.length >= QUIZ_QUESTION_COUNT) break;
+  }
+
+  return normalized;
+}
+
+function createQuizStreamingScanner() {
+  let buffer = "";
+  let scannedLen = 0;
+  let lastCount = 0;
+  let latestType = "";
+
+  return {
+    push(delta) {
+      buffer += delta;
+      const shouldScan = delta.includes("}") || buffer.length - scannedLen >= 160;
+      if (!shouldScan) {
+        return {
+          changed: false,
+          charCount: buffer.length,
+          generatedCount: lastCount,
+          latestType,
+        };
+      }
+      scannedLen = buffer.length;
+      const cleaned = stripThinkAndFences(buffer);
+      const questions = salvageArrayObjects(
+        cleaned,
+        "questions",
+        (obj) => Boolean(obj?.prompt && obj?.type)
+      );
+      const prevCount = lastCount;
+      if (questions.length > lastCount) {
+        lastCount = Math.min(QUIZ_QUESTION_COUNT, questions.length);
+        latestType = String(questions[questions.length - 1]?.type || "").trim();
+      }
+      return {
+        changed: lastCount !== prevCount,
+        charCount: buffer.length,
+        generatedCount: lastCount,
+        latestType,
+      };
+    },
+  };
+}
+
+export async function generateClassroomQuiz(
+  {
+    apiCode,
+    track,
+    cues,
+    videoTitle = "",
+    platform = "bilibili",
+    bvid = "",
+    videoId = "",
+    pageUrl = "",
+    targetLanguage = "",
+    vocabTerms = [],
+    avoidPrompts = [],
+    forceRefresh = false,
+  } = {},
+  { signal, onProgress } = {}
+) {
+  try {
+    await ensureLocaleReady();
+    const cleanedCues = cleanSubtitleCues(
+      Array.isArray(cues) ? cues : Array.isArray(track?.cues) ? track.cues : []
+    );
+    if (cleanedCues.length === 0) {
+      return {
+        ok: false,
+        error: t("classroom.errEmptyTrack"),
+      };
+    }
+
+    const storedPrefs = await chrome.storage.local.get({
+      destination: defaultOptions.destination,
+      pageTrsDest: defaultOptions.pageTrsDest,
+    });
+    const resolvedTarget =
+      String(targetLanguage || "").trim() ||
+      storedPrefs.pageTrsDest?.[0] ||
+      storedPrefs.destination ||
+      "中文(简体)";
+
+    const llmCfg = await resolveLlmConfig(apiCode);
+    const cacheKey = [
+      "quiz-v1",
+      videoId || bvid || pageUrl,
+      track?.key || track?.id || track?.lan || "default",
+      resolvedTarget,
+      llmCfg.apiCode,
+      llmCfg.model,
+    ].join("::");
+
+    if (!forceRefresh && quizCache.has(cacheKey)) {
+      const cached = quizCache.get(cacheKey);
+      onProgress?.({
+        stage: "done",
+        generatedCount: cached.questions?.length || QUIZ_QUESTION_COUNT,
+        targetCount: QUIZ_QUESTION_COUNT,
+        latestType: "",
+      });
+      return {
+        ...cached,
+        fromCache: true,
+      };
+    }
+
+    const emitProgress = (info) => {
+      if (!onProgress || signal?.aborted) return;
+      onProgress({
+        targetCount: QUIZ_QUESTION_COUNT,
+        ...info,
+      });
+    };
+
+    emitProgress({
+      stage: "analyzing",
+      generatedCount: 0,
+      latestType: "",
+    });
+
+    const sampledCues = sampleCuesForQuiz(cleanedCues);
+    const transcript = sampledCues
+      .map((c) => `[${formatSubtitleTime(c.from)}] ${c.content}`)
+      .join("\n");
+
+    const prompt = buildQuizPrompt({
+      transcript,
+      videoTitle,
+      platform,
+      trackLabel: track?.lanDoc || track?.lan || "",
+      trackLang: track?.lan || "",
+      targetLanguage: resolvedTarget,
+      vocabTerms,
+      avoidPrompts,
+    });
+
+    const scanner = createQuizStreamingScanner();
+    let lastEmitTs = 0;
+
+    const rawContent = await runWithLlmConcurrency(
+      {
+        apiCode: llmCfg.apiCode,
+        maxConcurrency: llmCfg.maxConcurrency,
+        signal,
+      },
+      () =>
+        requestClassroomCompletion(llmCfg, prompt, {
+          signal,
+          temperature: 0.45,
+          onDelta: onProgress
+            ? (delta) => {
+                const status = scanner.push(delta);
+                const now = Date.now();
+                if (!status.changed && now - lastEmitTs < 140) return;
+                lastEmitTs = now;
+                emitProgress({
+                  stage: "streaming",
+                  generatedCount: status.generatedCount,
+                  latestType: status.latestType,
+                });
+              }
+            : undefined,
+        })
+    );
+
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    const parsed = parseQuizJson(rawContent);
+    const questions = normalizeQuizQuestions(parsed.questions || [], cleanedCues);
+    if (questions.length === 0) {
+      return {
+        ok: false,
+        error: t("classroom.quizErrNoQuestions"),
+      };
+    }
+
+    const detectedLanguage = String(
+      parsed.detectedLanguage || track?.lanDoc || track?.lan || ""
+    ).trim();
+    const ttsSource =
+      mapSubtitleLangToTtsSource(track?.lan, track?.lanDoc) ||
+      mapSubtitleLangToTtsSource("", detectedLanguage) ||
+      (hasArabicScript(questions[0]?.quote || cleanedCues[0]?.content || "") ? "阿拉伯语" : "");
+
+    const payload = {
+      ok: true,
+      fromCache: false,
+      apiCode: llmCfg.apiCode,
+      serviceName: llmCfg.serviceName,
+      model: llmCfg.model,
+      targetLanguage: resolvedTarget,
+      detectedLanguage,
+      ttsSource,
+      themeSummary: String(parsed.themeSummary || "").trim(),
+      questions,
+      generatedAt: Date.now(),
+    };
+
+    setBoundedCacheEntry(quizCache, QUIZ_CACHE_LIMIT, cacheKey, payload);
+    emitProgress({
+      stage: "done",
+      generatedCount: questions.length,
+      latestType: "",
+    });
+    return payload;
+  } catch (err) {
+    if (signal?.aborted || err?.name === "AbortError") {
+      return { ok: false, aborted: true, error: t("classroom.errCancelled") };
+    }
+    return {
+      ok: false,
+      error: err?.message || t("classroom.quizErrGenerateFailed"),
+      needConfig: Boolean(err?.needConfig),
+    };
+  }
+}
+
 export function registerClassroomStreamHandler() {
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== "ndt-classroom-stream") return;
@@ -1049,8 +1555,17 @@ export function registerClassroomStreamHandler() {
     });
 
     port.onMessage.addListener(async (msg) => {
-      if (!msg || msg.action !== "extract classroom vocabulary") return;
-      const res = await extractClassroomVocabulary(msg.data || {}, {
+      if (!msg) return;
+      const isVocab = msg.action === "extract classroom vocabulary";
+      const isQuiz = msg.action === "generate classroom quiz";
+      if (!isVocab && !isQuiz) return;
+
+      const runner = isQuiz ? generateClassroomQuiz : extractClassroomVocabulary;
+      const fallbackErr = isQuiz
+        ? t("classroom.quizErrGenerateFailed")
+        : t("classroom.toastExtractFailed");
+
+      const res = await runner(msg.data || {}, {
         signal: controller.signal,
         onProgress(progress) {
           if (!controller.signal.aborted) {
@@ -1064,7 +1579,7 @@ export function registerClassroomStreamHandler() {
       } else {
         safePost(port, {
           type: "error",
-          error: res?.error || t("classroom.toastExtractFailed"),
+          error: res?.error || fallbackErr,
           needConfig: Boolean(res?.needConfig),
           aborted: Boolean(res?.aborted),
         });

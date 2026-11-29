@@ -1,5 +1,6 @@
 import { VI as ServiceId } from "./constants/services.js";
 import { isCustomOpenAIServiceId } from "./openaiUtils.js";
+import { stripThinkingTags } from "./llmThinkingConfig.js";
 
 export const MAX_LLM_BATCH_BYTES = 10000;
 
@@ -180,6 +181,16 @@ export function createBatchStreamParser({ onDelta, onDone } = {}) {
           progress = true;
         }
 
+        if (/^<think\b[^>]*>/i.test(buffer)) {
+          const closeThinkMatch = /<\/think>/i.exec(buffer);
+          if (!closeThinkMatch) {
+            break;
+          }
+          buffer = buffer.slice(closeThinkMatch.index + closeThinkMatch[0].length);
+          progress = true;
+          continue;
+        }
+
         const openMatch = OPEN_TAG_RE.exec(buffer);
         if (openMatch) {
           currentId = Number(openMatch[1]);
@@ -268,7 +279,7 @@ export function createBatchStreamParser({ onDelta, onDone } = {}) {
 
     // Fallback if model ignored tags completely on a single-segment request.
     if (parsedCount === 0 && expectedCount === 1) {
-      const stripped = rawFullText
+      const stripped = stripThinkingTags(rawFullText)
         .replace(/^```[\w-]*\s*/i, "")
         .replace(/\s*```$/i, "")
         .trim();

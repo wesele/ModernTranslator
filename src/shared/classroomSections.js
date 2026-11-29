@@ -5,8 +5,41 @@ import { t } from "./i18n/index.js";
 const SECTION_TARGET_DURATION_SEC = 5 * 60; // 5 minutes per section
 const MAX_SECTION_COUNT = 5; // At most 5 sections
 const MAX_FIXED_DURATION_SEC = SECTION_TARGET_DURATION_SEC * MAX_SECTION_COUNT; // 25 minutes
-const SUB_BATCH_MAX_CUES = 150;
-const SUB_BATCH_MAX_CHARS = 6500;
+export const DEFAULT_CLASSROOM_BATCH_MAX_CUES = 500;
+export const DEFAULT_CLASSROOM_BATCH_MAX_CHARS = 20000;
+export const MIN_CLASSROOM_BATCH_MAX_CUES = 10;
+export const MAX_CLASSROOM_BATCH_MAX_CUES = 10000;
+export const MIN_CLASSROOM_BATCH_MAX_CHARS = 500;
+export const MAX_CLASSROOM_BATCH_MAX_CHARS = 200000;
+
+function normalizeBoundedInt(value, fallback, min, max) {
+  if (value === undefined || value === null || value === "") {
+    return fallback;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.floor(num)));
+}
+
+export function normalizeClassroomBatchMaxCues(value) {
+  return normalizeBoundedInt(
+    value,
+    DEFAULT_CLASSROOM_BATCH_MAX_CUES,
+    MIN_CLASSROOM_BATCH_MAX_CUES,
+    MAX_CLASSROOM_BATCH_MAX_CUES
+  );
+}
+
+export function normalizeClassroomBatchMaxChars(value) {
+  return normalizeBoundedInt(
+    value,
+    DEFAULT_CLASSROOM_BATCH_MAX_CHARS,
+    MIN_CLASSROOM_BATCH_MAX_CHARS,
+    MAX_CLASSROOM_BATCH_MAX_CHARS
+  );
+}
 
 const CHAR_BASED_SCRIPT_RE =
   /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0e80-\u0eff\u1780-\u17ff\u1000-\u109f]/g;
@@ -76,7 +109,7 @@ function findTimeCutIndex(cues, targetTime, minIdx) {
  * - Every 5 minutes forms one section (up to 25 minutes -> 1..5 sections)
  * - If total duration > 25 minutes, divides duration equally into 5 sections (max 5 sections)
  */
-export function planSubtitleSections(rawCues = [], difficultyRatio = 20) {
+export function planSubtitleSections(rawCues = [], difficultyRatio = 20, batchLimits = {}) {
   const cues = cleanSubtitleCues(rawCues);
   const totalCues = cues.length;
   if (totalCues === 0) {
@@ -136,7 +169,7 @@ export function planSubtitleSections(rawCues = [], difficultyRatio = 20) {
     const endTime = Math.max(startTime, slice[slice.length - 1].to || slice[slice.length - 1].from);
     const estimatedWords = estimateUniqueLexicalUnits(slice);
     const targetVocab = computeSectionVocabTarget(estimatedWords, ratio, isMulti);
-    const batchCount = splitSectionIntoBatches(slice).length;
+    const batchCount = splitSectionIntoBatches(slice, batchLimits).length;
 
     sections.push({
       index: sections.length,
@@ -171,13 +204,15 @@ export function planSubtitleSections(rawCues = [], difficultyRatio = 20) {
  * - Streaming progress updates smoothly sentence-by-sentence & batch-by-batch
  * - JSON output never overflows model max_tokens
  */
-export function splitSectionIntoBatches(sectionCues = []) {
+export function splitSectionIntoBatches(sectionCues = [], batchLimits = {}) {
   if (!Array.isArray(sectionCues) || sectionCues.length === 0) return [];
+  const maxCues = normalizeClassroomBatchMaxCues(batchLimits?.maxCues);
+  const maxChars = normalizeClassroomBatchMaxChars(batchLimits?.maxChars);
   let totalChars = 0;
   for (const c of sectionCues) totalChars += (c?.content?.length || 0) + 10;
 
-  const byCues = Math.ceil(sectionCues.length / SUB_BATCH_MAX_CUES);
-  const byChars = Math.ceil(totalChars / SUB_BATCH_MAX_CHARS);
+  const byCues = Math.ceil(sectionCues.length / maxCues);
+  const byChars = Math.ceil(totalChars / maxChars);
   const batchCount = Math.max(1, byCues, byChars);
 
   if (batchCount === 1) {

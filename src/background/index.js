@@ -24,6 +24,10 @@ import {
   isRateLimitOrOverload,
 } from "../shared/llmErrorUtils.js";
 import {
+  fetchOpenAIChatWithNoThinking,
+  stripThinkingTags,
+} from "../shared/llmThinkingConfig.js";
+import {
   DEFAULT_CUSTOM_LLM_MAX_CONCURRENCY,
   DEFAULT_OFFICIAL_LLM_MAX_CONCURRENCY,
   OFFICIAL_LLM_BASE_URL,
@@ -56,6 +60,7 @@ import {
 } from "../shared/youtubeSubtitle.js";
 import {
   extractClassroomVocabulary,
+  generateClassroomQuiz,
   registerClassroomStreamHandler,
 } from "./languageClassroom.js";
 import { writeToClipboard, playWithAudio, playWithSpeech } from "../shared/domMedia.js";
@@ -206,14 +211,14 @@ async function requestOpenAIChatDirect({
   }
   let res;
   try {
-    res = await fetch(endpoint, {
-      method: "POST",
+    ({ response: res } = await fetchOpenAIChatWithNoThinking({
+      endpoint,
       headers,
-      body: JSON.stringify({
+      body: {
         model,
         messages: [{ role: "user", content }],
-      }),
-    });
+      },
+    }));
   } catch (err) {
     throw new errors.Fw(
       t("error.networkFailed", { name: serviceName, msg: err?.message || err })
@@ -268,11 +273,12 @@ async function requestOpenAIChatDirect({
     );
   }
   const msgContent = json?.choices?.[0]?.message?.content;
-  if (typeof msgContent === "string" && isLikelyApiErrorText(msgContent, sourceText)) {
+  const cleanContent = typeof msgContent === "string" ? stripThinkingTags(msgContent) : "";
+  if (cleanContent && isLikelyApiErrorText(cleanContent, sourceText)) {
     throw new errors.Fw(
       t("error.serverReturned", {
         name: serviceName,
-        detail: msgContent.trim().slice(0, 240),
+        detail: cleanContent.slice(0, 240),
       }),
       { type: errors.VC.API_SERVER_ERROR }
     );
@@ -350,9 +356,9 @@ const officialLlmTranslator = new (class extends TranslatorBase {
       from: req.source && this.convertToStandard(req.source),
       to: dest && this.convertToStandard(dest),
     };
-    const msgContent = rawResponse?.choices?.[0]?.message?.content;
+    const msgContent = stripThinkingTags(rawResponse?.choices?.[0]?.message?.content);
     if (msgContent) {
-      out.result = normalizeText(msgContent.trim()).split("\n");
+      out.result = normalizeText(msgContent).split("\n");
     }
     return out;
   }
@@ -426,9 +432,9 @@ class CustomOpenAITranslator extends TranslatorBase {
       from: req.source && this.convertToStandard(req.source),
       to: dest && this.convertToStandard(dest),
     };
-    const msgContent = rawResponse?.choices?.[0]?.message?.content;
+    const msgContent = stripThinkingTags(rawResponse?.choices?.[0]?.message?.content);
     if (msgContent) {
-      out.result = normalizeText(msgContent.trim()).split("\n");
+      out.result = normalizeText(msgContent).split("\n");
     }
     return out;
   }
@@ -872,6 +878,9 @@ onMessage((msg, ctx) => {
 
     case "extract classroom vocabulary":
       return extractClassroomVocabulary(msg.data || msg);
+
+    case "generate classroom quiz":
+      return generateClassroomQuiz(msg.data || msg);
   }
 });
 

@@ -9,7 +9,6 @@ import { planSubtitleSections } from "../shared/classroomSections.js";
 import { parseBilibiliVideoUrl } from "../shared/bilibiliSubtitle.js";
 import { parseYouTubeVideoUrl } from "../shared/youtubeSubtitle.js";
 import {
-  exportWordbookToTsv,
   mapSubtitleLangToTtsSource,
   normalizeTermKey,
   pickRecommendedStudyTrack,
@@ -20,10 +19,9 @@ import {
   hasArabicScript,
   isRtlText,
   isolateBidiInline,
-  normalizeTextForMatch,
 } from "../shared/textScript.js";
 import { useI18n } from "../shared/i18n/index.js";
-import { WordbookBoard } from "../components/WordbookBoard.jsx";
+import { ClassroomQuizPanel } from "./ClassroomQuizPanel.jsx";
 
 const CLASSROOM_STORAGE_KEYS = pick(defaultOptions, [
   "pageTrsApi",
@@ -32,6 +30,8 @@ const CLASSROOM_STORAGE_KEYS = pick(defaultOptions, [
   "officialLLMKey",
   "officialLLMModel",
   "customOpenAIServices",
+  "classroomBatchMaxCues",
+  "classroomBatchMaxChars",
 ]);
 
 const RATIO_OPTIONS = [10, 20, 30];
@@ -120,11 +120,27 @@ function RestoreIcon({ size = 14 }) {
   );
 }
 
-function SearchSvg({ size = 14 }) {
+function TrophyIcon({ size = 14 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <circle cx="9" cy="9" r="5.8" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M13.5 13.5L17 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path
+        d="M6 3.5h8v4.2a4 4 0 01-8 0V3.5z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M6 5H3.8a1.3 1.3 0 00-1.3 1.3v.7A2.8 2.8 0 005.3 9.8H6M14 5h2.2a1.3 1.3 0 011.3 1.3v.7a2.8 2.8 0 01-2.8 2.8H14"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M10 11.7v3.6M7 16.5h6"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -241,12 +257,16 @@ function buildSectionStateKey(trackKey, ratio, apiCode, sectionId) {
   return `${trackKey || ""}::${ratio}::${apiCode || ""}::${sectionId || "sec-1"}`;
 }
 
+function buildQuizStateKey(trackKey, apiCode) {
+  return `${trackKey || ""}::${apiCode || ""}`;
+}
+
 export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, onDismissPopup }) {
   const { t, getLanguageName, getTrackLabel } = useI18n();
   const [cfg] = useStorage(CLASSROOM_STORAGE_KEYS);
   const wordbook = useWordbook();
 
-  const [activeTab, setActiveTab] = React.useState("study"); // "study" | "wordbook"
+  const [activeTab, setActiveTab] = React.useState("study"); // "study" | "quiz"
   const [viewMode, setViewMode] = React.useState("focus"); // "focus" | "grid"
   const [isMaximized, setIsMaximized] = React.useState(false);
   const [difficultyRatio, setDifficultyRatio] = React.useState(20);
@@ -276,22 +296,23 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
   const [sessionMasteredIds, setSessionMasteredIds] = React.useState(() => new Set());
   const [sessionStudiedIds, setSessionStudiedIds] = React.useState(() => new Set());
 
-  // Wordbook tab state
-  const [wbSearch, setWbSearch] = React.useState("");
-  const [wbFilter, setWbFilter] = React.useState("all"); // all | learning | mastered
-  const [wbViewMode, setWbViewMode] = React.useState("focus"); // "focus" | "grid"
+  // Post-watch quiz state map keyed by `${trackKey}::${apiCode}`
+  const [quizStates, setQuizStates] = React.useState({});
 
   // Toast feedback
   const [toastMsg, setToastMsg] = React.useState("");
   const [dotRowsPerCol, setDotRowsPerCol] = React.useState(24);
   const toastTimerRef = React.useRef(null);
   const activePortsRef = React.useRef(new Map());
+  const quizPortsRef = React.useRef(new Map());
   const batchAllCancelRef = React.useRef(false);
   const sectionStripRef = React.useRef(null);
   const dotRailRef = React.useRef(null);
-  const wbBoardRef = React.useRef(null);
+  const quizPanelRef = React.useRef(null);
   const sectionStatesRef = React.useRef(sectionStates);
   sectionStatesRef.current = sectionStates;
+  const quizStatesRef = React.useRef(quizStates);
+  quizStatesRef.current = quizStates;
 
   const showToast = React.useCallback((msg) => {
     setToastMsg(msg);
@@ -311,6 +332,14 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
       }
     }
     activePortsRef.current.clear();
+    for (const port of quizPortsRef.current.values()) {
+      try {
+        port.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    quizPortsRef.current.clear();
   }, []);
 
   React.useEffect(() => {
@@ -412,6 +441,7 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
       disconnectAllPorts();
       setSubState({ loading: true, data: null, error: "", loadedKey: videoKey });
       setSectionStates({});
+      setQuizStates({});
       setHasStartedStudy(false);
       setActiveSectionIndex(0);
       setSelectedTrackKey("");
@@ -497,13 +527,21 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
     [selectableTracks, playableTracks, tracks, selectedTrackKey]
   );
 
+  const classroomBatchLimits = React.useMemo(
+    () => ({
+      maxCues: cfg?.classroomBatchMaxCues,
+      maxChars: cfg?.classroomBatchMaxChars,
+    }),
+    [cfg?.classroomBatchMaxCues, cfg?.classroomBatchMaxChars]
+  );
+
   // Plan sections for current track + ratio
   const sectionPlan = React.useMemo(() => {
     if (!currentTrack || !Array.isArray(currentTrack.cues) || currentTrack.cues.length === 0) {
       return { totalCues: 0, totalChars: 0, totalDuration: 0, sections: [] };
     }
-    return planSubtitleSections(currentTrack.cues, difficultyRatio);
-  }, [currentTrack, difficultyRatio]);
+    return planSubtitleSections(currentTrack.cues, difficultyRatio, classroomBatchLimits);
+  }, [currentTrack, difficultyRatio, classroomBatchLimits]);
 
   const sections = sectionPlan.sections;
   const isMultiSection = sections.length > 1;
@@ -813,15 +851,10 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
     ]
   );
 
-  const startTrackStudy = React.useCallback(
-    async (
-      track,
-      { ratioOverride, apiOverride, sectionIndexOverride = 0, forceRefresh = false } = {}
-    ) => {
-      if (!track) return;
+  const ensureTrackLoaded = React.useCallback(
+    async (track) => {
+      if (!track) return null;
       let resolvedTrack = track;
-
-      // Lazy-load cues on demand for YouTube tracks that haven't been fetched yet
       if (
         (!Array.isArray(resolvedTrack.cues) || resolvedTrack.cues.length === 0) &&
         (resolvedTrack.subtitleUrl || resolvedTrack.hasSubtitleUrl)
@@ -842,7 +875,7 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
                 ? t("classroom.toastYtRateLimit")
                 : t("classroom.toastTrackLoadFail")
             );
-            return;
+            return null;
           }
           resolvedTrack = { ...resolvedTrack, ...res.track };
           setSubState((prev) => {
@@ -863,14 +896,26 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
         } catch {
           setLoadingTrackKey("");
           showToast(t("classroom.toastTrackLoadFailShort"));
-          return;
+          return null;
         }
       }
+      if (!Array.isArray(resolvedTrack.cues) || resolvedTrack.cues.length === 0) return null;
+      return resolvedTrack;
+    },
+    [showToast, t]
+  );
 
-      if (!Array.isArray(resolvedTrack.cues) || resolvedTrack.cues.length === 0) return;
+  const startTrackStudy = React.useCallback(
+    async (
+      track,
+      { ratioOverride, apiOverride, sectionIndexOverride = 0, forceRefresh = false } = {}
+    ) => {
+      const resolvedTrack = await ensureTrackLoaded(track);
+      if (!resolvedTrack) return;
+
       const ratio = ratioOverride ?? difficultyRatio;
       const apiCode = apiOverride ?? selectedApiCode;
-      const plan = planSubtitleSections(resolvedTrack.cues, ratio);
+      const plan = planSubtitleSections(resolvedTrack.cues, ratio, classroomBatchLimits);
       const targetSec = plan.sections[sectionIndexOverride] || plan.sections[0];
       if (!targetSec) return;
 
@@ -893,7 +938,7 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
         isMultiOverride: plan.sections.length > 1,
       });
     },
-    [difficultyRatio, selectedApiCode, extractSection, showToast, t]
+    [ensureTrackLoaded, difficultyRatio, selectedApiCode, classroomBatchLimits, extractSection]
   );
 
   const handleSelectSection = React.useCallback(
@@ -1155,23 +1200,410 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
     messaging._({ action: "open options page" }).catch(() => {});
   }, []);
 
-  const handleExportWordbook = React.useCallback(() => {
-    if (wordbook.items.length === 0) {
-      showToast(t("classroom.toastExportEmpty"));
-      return;
+  const extractedVocabTerms = React.useMemo(() => {
+    if (!currentTrack?.key) return [];
+    const seen = new Set();
+    const terms = [];
+    for (const sec of sections) {
+      const st =
+        sectionStates[
+          buildSectionStateKey(currentTrack.key, difficultyRatio, selectedApiCode, sec.id)
+        ];
+      if (st?.status !== "done" || !Array.isArray(st.data?.items)) continue;
+      for (const item of st.data.items) {
+        const term = String(item?.term || "").trim();
+        if (!term || seen.has(term.toLowerCase())) continue;
+        seen.add(term.toLowerCase());
+        terms.push(term);
+      }
     }
-    const tsv = exportWordbookToTsv(wordbook.items);
-    const blob = new Blob([tsv], { type: "text/tab-separated-values;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `language-classroom-wordbook-${new Date().toISOString().slice(0, 10)}.tsv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast(t("classroom.toastExported", { count: wordbook.items.length }));
-  }, [wordbook.items, showToast, t]);
+    return terms;
+  }, [currentTrack?.key, sections, sectionStates, difficultyRatio, selectedApiCode]);
+
+  const activeQuizKey = buildQuizStateKey(currentTrack?.key, selectedApiCode);
+  const activeQuizState = (activeQuizKey && quizStates[activeQuizKey]) || {
+    status: "idle",
+    data: null,
+    error: "",
+    needConfig: false,
+    progress: null,
+    answers: {},
+    currentIndex: 0,
+    showReport: false,
+  };
+
+  const cancelQuiz = React.useCallback((quizKey = activeQuizKey) => {
+    if (!quizKey) return;
+    const existingPort = quizPortsRef.current.get(quizKey);
+    if (existingPort) {
+      quizPortsRef.current.delete(quizKey);
+      try {
+        existingPort.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    setQuizStates((prev) => {
+      const curr = prev[quizKey];
+      if (!curr || curr.status !== "loading") return prev;
+      return {
+        ...prev,
+        [quizKey]: {
+          ...curr,
+          status: curr.data ? "done" : "idle",
+          progress: null,
+        },
+      };
+    });
+  }, [activeQuizKey]);
+
+  const startQuiz = React.useCallback(
+    async ({ track: trackOverride, apiCode: apiOverride, forceRefresh = false } = {}) => {
+      const targetTrack = await ensureTrackLoaded(trackOverride || currentTrack);
+      if (!targetTrack) return;
+      const apiCode = apiOverride || selectedApiCode;
+      const quizKey = buildQuizStateKey(targetTrack.key, apiCode);
+      const existing = quizStatesRef.current[quizKey];
+
+      if (!forceRefresh && existing?.status === "done" && existing.data) {
+        return;
+      }
+
+      const prevPort = quizPortsRef.current.get(quizKey);
+      if (prevPort) {
+        quizPortsRef.current.delete(quizKey);
+        try {
+          prevPort.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+
+      const avoidPrompts =
+        forceRefresh && Array.isArray(existing?.data?.questions)
+          ? existing.data.questions.map((q) => q.focusTerm || q.prompt).filter(Boolean)
+          : [];
+
+      setSelectedTrackKey(targetTrack.key);
+      setQuizStates((prev) => ({
+        ...prev,
+        [quizKey]: {
+          status: "loading",
+          data: null,
+          error: "",
+          needConfig: false,
+          progress: {
+            stage: "analyzing",
+            generatedCount: 0,
+            targetCount: 10,
+            latestType: "",
+          },
+          answers: {},
+          currentIndex: 0,
+          showReport: false,
+        },
+      }));
+
+      let port;
+      try {
+        port = chrome.runtime.connect({ name: "ndt-classroom-stream" });
+      } catch (err) {
+        const msg = err?.message || t("classroom.toastPortDisconnected");
+        setQuizStates((prev) => ({
+          ...prev,
+          [quizKey]: {
+            ...(prev[quizKey] || {}),
+            status: "error",
+            data: null,
+            error: msg,
+            needConfig: false,
+            progress: null,
+          },
+        }));
+        return;
+      }
+
+      quizPortsRef.current.set(quizKey, port);
+      let settled = false;
+
+      port.onMessage.addListener((msg) => {
+        if (!msg || settled) return;
+        if (msg.type === "progress" && msg.progress) {
+          setQuizStates((prev) => {
+            const curr = prev[quizKey];
+            if (!curr || curr.status !== "loading") return prev;
+            return {
+              ...prev,
+              [quizKey]: {
+                ...curr,
+                progress: {
+                  ...curr.progress,
+                  ...msg.progress,
+                },
+              },
+            };
+          });
+          return;
+        }
+        if (msg.type === "done" && msg.result?.ok) {
+          settled = true;
+          if (quizPortsRef.current.get(quizKey) === port) {
+            quizPortsRef.current.delete(quizKey);
+          }
+          try {
+            port.disconnect();
+          } catch {
+            // ignore
+          }
+          setQuizStates((prev) => ({
+            ...prev,
+            [quizKey]: {
+              status: "done",
+              data: msg.result,
+              error: "",
+              needConfig: false,
+              progress: null,
+              answers: {},
+              currentIndex: 0,
+              showReport: false,
+            },
+          }));
+          return;
+        }
+        if (msg.type === "error") {
+          settled = true;
+          if (quizPortsRef.current.get(quizKey) === port) {
+            quizPortsRef.current.delete(quizKey);
+          }
+          try {
+            port.disconnect();
+          } catch {
+            // ignore
+          }
+          if (msg.aborted) {
+            setQuizStates((prev) => ({
+              ...prev,
+              [quizKey]: {
+                ...(prev[quizKey] || {}),
+                status: "idle",
+                data: null,
+                error: "",
+                needConfig: false,
+                progress: null,
+              },
+            }));
+            return;
+          }
+          setQuizStates((prev) => ({
+            ...prev,
+            [quizKey]: {
+              ...(prev[quizKey] || {}),
+              status: "error",
+              data: null,
+              error: msg.error || t("classroom.quizErrGenerateFailed"),
+              needConfig: Boolean(msg.needConfig),
+              progress: null,
+            },
+          }));
+        }
+      });
+
+      port.onDisconnect.addListener(() => {
+        if (settled) return;
+        settled = true;
+        if (quizPortsRef.current.get(quizKey) === port) {
+          quizPortsRef.current.delete(quizKey);
+        }
+        setQuizStates((prev) => {
+          const curr = prev[quizKey];
+          if (!curr || curr.status !== "loading") return prev;
+          return {
+            ...prev,
+            [quizKey]: {
+              ...curr,
+              status: "idle",
+              progress: null,
+            },
+          };
+        });
+      });
+
+      port.postMessage({
+        action: "generate classroom quiz",
+        data: {
+          apiCode,
+          track: {
+            key: targetTrack.key,
+            id: targetTrack.id,
+            lan: targetTrack.lan,
+            lanDoc: targetTrack.lanDoc,
+          },
+          cues: targetTrack.cues,
+          videoTitle: resolvedVideoTitle,
+          platform: currentPlatform,
+          videoId: resolvedVideoId,
+          bvid: resolvedVideoId,
+          pageUrl: window.location.href,
+          targetLanguage,
+          vocabTerms: extractedVocabTerms,
+          avoidPrompts,
+          forceRefresh,
+        },
+      });
+    },
+    [
+      ensureTrackLoaded,
+      currentTrack,
+      selectedApiCode,
+      resolvedVideoTitle,
+      currentPlatform,
+      resolvedVideoId,
+      targetLanguage,
+      extractedVocabTerms,
+      t,
+    ]
+  );
+
+  const handleSelectTrackForQuiz = React.useCallback(
+    async (track) => {
+      if (!track) return;
+      const resolvedTrack = await ensureTrackLoaded(track);
+      if (!resolvedTrack) return;
+      setSelectedTrackKey(resolvedTrack.key);
+    },
+    [ensureTrackLoaded]
+  );
+
+  const handleSelectQuizAnswer = React.useCallback(
+    (questionId, optionIndex) => {
+      if (!activeQuizKey || !questionId) return;
+      setQuizStates((prev) => {
+        const curr = prev[activeQuizKey];
+        if (!curr || curr.status !== "done") return prev;
+        if (curr.answers?.[questionId] !== undefined) return prev;
+        return {
+          ...prev,
+          [activeQuizKey]: {
+            ...curr,
+            answers: {
+              ...curr.answers,
+              [questionId]: optionIndex,
+            },
+          },
+        };
+      });
+    },
+    [activeQuizKey]
+  );
+
+  const handleSetQuizCurrentIndex = React.useCallback(
+    (idx) => {
+      if (!activeQuizKey) return;
+      setQuizStates((prev) => {
+        const curr = prev[activeQuizKey];
+        if (!curr) return prev;
+        return {
+          ...prev,
+          [activeQuizKey]: {
+            ...curr,
+            currentIndex: Math.max(0, idx),
+          },
+        };
+      });
+    },
+    [activeQuizKey]
+  );
+
+  const handleSetQuizShowReport = React.useCallback(
+    (show) => {
+      if (!activeQuizKey) return;
+      setQuizStates((prev) => {
+        const curr = prev[activeQuizKey];
+        if (!curr) return prev;
+        return {
+          ...prev,
+          [activeQuizKey]: {
+            ...curr,
+            showReport: Boolean(show),
+          },
+        };
+      });
+    },
+    [activeQuizKey]
+  );
+
+  const handleRetryMissedQuizQuestions = React.useCallback(
+    (missedIds = []) => {
+      if (!activeQuizKey || !Array.isArray(missedIds) || missedIds.length === 0) return;
+      setQuizStates((prev) => {
+        const curr = prev[activeQuizKey];
+        if (!curr || !curr.data?.questions) return prev;
+        const missedSet = new Set(missedIds);
+        const nextAnswers = { ...(curr.answers || {}) };
+        for (const id of missedIds) {
+          delete nextAnswers[id];
+        }
+        const firstMissedIdx = Math.max(
+          0,
+          curr.data.questions.findIndex((q) => missedSet.has(q.id))
+        );
+        return {
+          ...prev,
+          [activeQuizKey]: {
+            ...curr,
+            answers: nextAnswers,
+            currentIndex: firstMissedIdx,
+            showReport: false,
+          },
+        };
+      });
+    },
+    [activeQuizKey]
+  );
+
+  const handleToggleQuizTermWordbook = React.useCallback(
+    async (question, langKeyOverride, { addOnly = false } = {}) => {
+      const term = String(question?.focusTerm || "").trim();
+      if (!term) return;
+      const lang = langKeyOverride || studyLangKey;
+      const saved = wordbook.hasTerm(term, lang);
+      const displayTerm = isolateBidiInline(term);
+      if (saved) {
+        if (addOnly) return;
+        await wordbook.removeItem(normalizeTermKey(term, lang));
+        showToast(t("classroom.toastRemovedFromWordbook", { term: displayTerm }));
+        return;
+      }
+      await wordbook.addItem({
+        term,
+        surfaceForm: question.surfaceForm || "",
+        type: term.includes(" ") ? "phrase" : "word",
+        translation: question.focusTermTranslation || "",
+        explanation: question.funNote || "",
+        videoQuote: question.quote || "",
+        videoTime: question.videoTime ?? null,
+        language: lang,
+        languageLabel: studyLangLabel || lang,
+        targetLanguage,
+        sourceTitle: resolvedVideoTitle,
+        sourceUrl: window.location.href,
+        sourceBvid: resolvedVideoId,
+      });
+      if (!addOnly) {
+        showToast(t("classroom.toastAddedToWordbook", { term: displayTerm }));
+      }
+    },
+    [
+      wordbook,
+      studyLangKey,
+      studyLangLabel,
+      targetLanguage,
+      resolvedVideoTitle,
+      resolvedVideoId,
+      showToast,
+      t,
+    ]
+  );
 
   const toggleRevealItem = React.useCallback((id) => {
     setRevealedIds((prev) => {
@@ -1222,8 +1654,8 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
         return;
       }
 
-      if (activeTab === "wordbook") {
-        wbBoardRef.current?.handleKeyDown(e);
+      if (activeTab === "quiz") {
+        quizPanelRef.current?.handleKeyDown(e);
         return;
       }
 
@@ -1275,26 +1707,28 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
     toggleSessionMastered,
   ]);
 
-  const filteredWordbook = React.useMemo(() => {
-    const q = wbSearch.trim().toLowerCase();
-    const normQ = normalizeTextForMatch(wbSearch);
-    return wordbook.items.filter((item) => {
-      if (wbFilter === "learning" && item.mastered) return false;
-      if (wbFilter === "mastered" && !item.mastered) return false;
-      if (!q) return true;
-      return (
-        String(item.term || "").toLowerCase().includes(q) ||
-        (normQ && normalizeTextForMatch(item.term || "").includes(normQ)) ||
-        String(item.translation || "").toLowerCase().includes(q) ||
-        String(item.sourceTitle || "").toLowerCase().includes(q) ||
-        String(item.languageLabel || "").toLowerCase().includes(q)
-      );
-    });
-  }, [wordbook.items, wbSearch, wbFilter]);
-
   if (!open) return null;
 
   const currentLlmObj = llmServices.find((s) => s.id === selectedApiCode) || llmServices[0];
+
+  const quizTabBadge = (() => {
+    if (activeQuizState.status !== "done" || !activeQuizState.data?.questions?.length) {
+      return "10";
+    }
+    const qs = activeQuizState.data.questions;
+    const ans = activeQuizState.answers || {};
+    let answered = 0;
+    let correct = 0;
+    for (const q of qs) {
+      if (ans[q.id] !== undefined && ans[q.id] !== null) {
+        answered += 1;
+        if (ans[q.id] === q.correctIndex) correct += 1;
+      }
+    }
+    if (answered === qs.length) return `${correct}/${qs.length}`;
+    if (answered > 0) return `${answered}/${qs.length}`;
+    return String(qs.length);
+  })();
 
   const isMeaningHidden =
     Boolean(activeItem) && quizMode && !revealedIds.has(activeItem.id);
@@ -1358,7 +1792,9 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
             <div className="ndt-cls-brand-text">
               <div className="ndt-cls-title-row">
                 <h2 className="ndt-cls-title">{t("classroom.title")}</h2>
-                <span className="ndt-cls-beta-pill">{t("classroom.betaPill")}</span>
+                <span className="ndt-cls-beta-pill">
+                  {activeTab === "quiz" ? t("classroom.quizBetaPill") : t("classroom.betaPill")}
+                </span>
               </div>
               <div
                 className="ndt-cls-video-name"
@@ -1383,13 +1819,13 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "wordbook"}
-              className={`ndt-cls-tab-btn ${activeTab === "wordbook" ? "is-active" : ""}`}
-              onClick={() => setActiveTab("wordbook")}
+              aria-selected={activeTab === "quiz"}
+              className={`ndt-cls-tab-btn ${activeTab === "quiz" ? "is-active" : ""}`}
+              onClick={() => setActiveTab("quiz")}
             >
-              <StarIcon filled={wordbook.items.length > 0} size={14} />
-              <span>{t("classroom.tabWordbook")}</span>
-              <span className="ndt-cls-tab-count">{wordbook.items.length}</span>
+              <TrophyIcon size={14} />
+              <span>{t("classroom.tabQuiz")}</span>
+              <span className="ndt-cls-tab-count">{quizTabBadge}</span>
             </button>
           </div>
 
@@ -1745,7 +2181,7 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
                         const isLoaded = Array.isArray(tr.cues) && tr.cues.length > 0;
                         const isBusy = loadingTrackKey === tr.key;
                         const previewPlan = isLoaded
-                          ? planSubtitleSections(tr.cues, difficultyRatio)
+                          ? planSubtitleSections(tr.cues, difficultyRatio, classroomBatchLimits)
                           : null;
                         const secCount = previewPlan ? previewPlan.sections.length : 0;
                         const avgPerSec =
@@ -2564,109 +3000,41 @@ export function LanguageClassroomModal({ open, onClose, hasPopupOpen = false, on
           </>
         )}
 
-        {/* Tab 2: Vocabulary Book */}
-        {activeTab === "wordbook" && (
-          <div className="ndt-cls-wb-wrap">
-            <div className="ndt-cls-wb-toolbar">
-              <div className="ndt-cls-search-box">
-                <span className="ndt-cls-search-icon">
-                  <SearchSvg size={14} />
-                </span>
-                <input
-                  type="text"
-                  className="ndt-cls-search-input"
-                  placeholder={t("classroom.searchPlaceholder")}
-                  value={wbSearch}
-                  onChange={(e) => setWbSearch(e.target.value)}
-                />
-              </div>
-
-              <div className="ndt-cls-toolbar-group">
-                <div className="ndt-cls-ratio-group">
-                  <button
-                    type="button"
-                    className={`ndt-cls-ratio-btn ${wbFilter === "all" ? "is-active" : ""}`}
-                    onClick={() => setWbFilter("all")}
-                  >
-                    {t("wordbook.filterAll", { count: wordbook.items.length })}
-                  </button>
-                  <button
-                    type="button"
-                    className={`ndt-cls-ratio-btn ${wbFilter === "learning" ? "is-active" : ""}`}
-                    onClick={() => setWbFilter("learning")}
-                  >
-                    {t("wordbook.filterLearning", {
-                      count: wordbook.items.filter((i) => !i.mastered).length,
-                    })}
-                  </button>
-                  <button
-                    type="button"
-                    className={`ndt-cls-ratio-btn ${wbFilter === "mastered" ? "is-active" : ""}`}
-                    onClick={() => setWbFilter("mastered")}
-                  >
-                    {t("wordbook.filterMastered", {
-                      count: wordbook.items.filter((i) => i.mastered).length,
-                    })}
-                  </button>
-                </div>
-
-                {wordbook.items.length > 0 && (
-                  <div className="ndt-cls-ratio-group">
-                    <button
-                      type="button"
-                      className={`ndt-cls-ratio-btn ${wbViewMode === "focus" ? "is-active" : ""}`}
-                      onClick={() => setWbViewMode("focus")}
-                    >
-                      {t("classroom.viewFocus")}
-                    </button>
-                    <button
-                      type="button"
-                      className={`ndt-cls-ratio-btn ${wbViewMode === "grid" ? "is-active" : ""}`}
-                      onClick={() => setWbViewMode("grid")}
-                    >
-                      {t("classroom.viewGrid")}
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="ndt-cls-btn is-sm"
-                  disabled={wordbook.items.length === 0}
-                  onClick={handleExportWordbook}
-                >
-                  {t("wordbook.exportTsvBtn")}
-                </button>
-              </div>
-            </div>
-
-            <WordbookBoard
-              ref={wbBoardRef}
-              items={filteredWordbook}
-              totalCount={wordbook.items.length}
-              viewMode={wbViewMode}
-              onViewModeChange={setWbViewMode}
-              onSpeak={(text, item) =>
-                handleSpeak(
-                  text,
-                  mapSubtitleLangToTtsSource(item?.language, item?.languageLabel)
-                )
-              }
-              onToggleMastered={(item) => {
-                wordbook.toggleMastered(item.id);
-              }}
-              onRemove={(item) => {
-                wordbook.removeItem(item.id);
-                showToast(
-                  t("classroom.toastRemovedShort", { term: isolateBidiInline(item.term) })
-                );
-              }}
-              onSeekVideo={handleSeekVideo}
-              currentVideoId={resolvedVideoId}
-              onGoStudy={() => setActiveTab("study")}
-              enableKeyboardShortcuts={false}
-            />
-          </div>
+        {/* Tab 2: Post-watch Quiz */}
+        {activeTab === "quiz" && (
+          <ClassroomQuizPanel
+            ref={quizPanelRef}
+            subState={subState}
+            tracks={tracks}
+            playableTracks={playableTracks}
+            selectableTracks={selectableTracks}
+            currentTrack={currentTrack}
+            loadingTrackKey={loadingTrackKey}
+            currentPlatform={currentPlatform}
+            platformDisplayName={platformDisplayName}
+            llmServices={llmServices}
+            selectedApiCode={selectedApiCode}
+            onSelectApiCode={setSelectedApiCode}
+            currentLlmObj={currentLlmObj}
+            extractedVocabTerms={extractedVocabTerms}
+            quizState={activeQuizState}
+            onSelectTrackForQuiz={handleSelectTrackForQuiz}
+            onStartQuiz={startQuiz}
+            onCancelQuiz={() => cancelQuiz(activeQuizKey)}
+            onSelectAnswer={handleSelectQuizAnswer}
+            onSetCurrentIndex={handleSetQuizCurrentIndex}
+            onSetShowReport={handleSetQuizShowReport}
+            onRetryMissedQuestions={handleRetryMissedQuizQuestions}
+            onRedetectSubtitles={() => loadSubtitles(true)}
+            onOpenSettings={handleOpenSettings}
+            onGoStudy={() => setActiveTab("study")}
+            onSpeak={handleSpeak}
+            onSeekVideo={handleSeekVideo}
+            wordbook={wordbook}
+            studyLangKey={studyLangKey}
+            onToggleTermWordbook={handleToggleQuizTermWordbook}
+            showToast={showToast}
+          />
         )}
       </div>
 

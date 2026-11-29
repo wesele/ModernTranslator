@@ -24,6 +24,10 @@ import {
   isLikelyApiErrorText,
   isRateLimitOrOverload,
 } from "../shared/llmErrorUtils.js";
+import {
+  fetchOpenAIChatWithNoThinking,
+  stripThinkingTags,
+} from "../shared/llmThinkingConfig.js";
 
 function safePost(port, msg) {
   try {
@@ -185,14 +189,14 @@ async function streamDirectOpenAIChat(
   }
 
   const shouldStream = streamEnabled !== false;
-  const res = await fetch(endpoint, {
-    method: "POST",
+  const { response: res } = await fetchOpenAIChatWithNoThinking({
+    endpoint,
     headers,
-    body: JSON.stringify({
+    body: {
       model,
       stream: shouldStream,
       messages: [{ role: "user", content: prompt }],
-    }),
+    },
     signal,
   });
 
@@ -216,7 +220,7 @@ async function streamDirectOpenAIChat(
     if (errMsg) {
       throw new Error(errMsg);
     }
-    const content = json?.choices?.[0]?.message?.content || "";
+    const content = stripThinkingTags(json?.choices?.[0]?.message?.content || "");
     if (content) onChunkText(content);
     return true;
   }
@@ -225,7 +229,7 @@ async function streamDirectOpenAIChat(
     res,
     (json, isFullJson) => {
       if (isFullJson) {
-        return json?.choices?.[0]?.message?.content || "";
+        return stripThinkingTags(json?.choices?.[0]?.message?.content || "");
       }
       return json?.choices?.[0]?.delta?.content ?? json?.choices?.[0]?.message?.content ?? "";
     },
