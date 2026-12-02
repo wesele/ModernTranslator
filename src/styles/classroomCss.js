@@ -485,6 +485,30 @@ export default `
   box-shadow: inset 0 6px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+.ndt-cls-body.is-blackboard.is-quiz-board {
+  --bb-bg: #172542;
+  --bb-bg-center: #1f3359;
+  --bb-bg-edge: #101a30;
+  --bb-bg-elevated: rgba(255, 255, 255, 0.06);
+  --bb-bg-hover: rgba(255, 255, 255, 0.12);
+  --bb-border: rgba(148, 179, 226, 0.16);
+  --bb-border-strong: rgba(148, 179, 226, 0.24);
+  --bb-text: #eff4fb;
+  --bb-text-strong: #f8fafc;
+  --bb-text-sub: #b6c6df;
+  --bb-text-muted: #869ab8;
+  --bb-dot-idle: #647896;
+  --bb-switch-thumb-on: #13203b;
+  --bb-chalk-gold: #f6c465;
+  --bb-chalk-gold-soft: rgba(246, 196, 101, 0.15);
+  --bb-chalk-gold-border: rgba(246, 196, 101, 0.44);
+}
+
+.ndt-cls-body.is-blackboard.is-quiz-board .ndt-cls-progress-card {
+  background: rgba(10, 18, 36, 0.42);
+  border-color: var(--bb-border);
+}
+
 .ndt-cls-body.is-slateboard {
   --bb-bg: #26292e;
   --bb-bg-center: #30343b;

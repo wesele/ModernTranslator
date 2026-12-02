@@ -1,0 +1,56 @@
+[
+  {
+    "date": "2026-11-28T22:22:31+01:00",
+    "region": "domestic",
+    "platform": "juejin",
+    "angle": "tech_architecture",
+    "title": "用 MV3 实现不破坏原网页排版的流式大模型双语翻译扩展：无登翻译架构实践",
+    "status": "published",
+    "url": "https://juejin.cn/spost/7713039104955826226"
+  },
+  {
+    "date": "2026-11-28T22:21:23+01:00",
+    "region": "domestic",
+    "platform": "xiaohongshu",
+    "angle": "video_classroom_anki",
+    "title": "看油管学外语神仙插件，免费还不登录",
+    "status": "draft",
+    "url": "https://creator.xiaohongshu.com/publish/publish?target=image"
+  },
+  {
+    "date": "2026-11-28T22:23:24+01:00",
+    "region": "global",
+    "platform": "devto",
+    "angle": "en_engineering_deep_dive",
+    "title": "Building a Layout-Preserving Bilingual Web Translator & Streaming Batch LLM Extension in MV3",
+    "status": "published",
+    "url": "https://dev.to/wang_hao_1eede9603abfba7e/building-a-layout-preserving-bilingual-web-translator-streaming-batch-llm-extension-in-mv3-3c8p"
+  },
+  {
+    "date": "2026-11-28T22:27:42+01:00",
+    "region": "global",
+    "platform": "x",
+    "angle": "en_cross_browser_release",
+    "title": "Modern Translator v1.1.1 — free, no-login, ad-free open-source bilingual translator",
+    "status": "published",
+    "url": "https://x.com/home"
+  },
+  {
+    "date": "2026-11-28T22:28:18+01:00",
+    "region": "global",
+    "platform": "reddit",
+    "angle": "en_no_login_opensource",
+    "title": "I built Modern Translator — a free, ad-free, no-login open-source bilingual translator & YouTube subtitle study extension",
+    "status": "draft",
+    "url": "https://www.reddit.com/r/chrome_extensions/submit/?draft=9ef833de-eb72-11f1-81dc-5eb52d9aa2f7"
+  },
+  {
+    "date": "2026-11-28T22:29:01+01:00",
+    "region": "global",
+    "platform": "medium",
+    "angle": "en_no_login_opensource",
+    "title": "Why I Built a Free, No-Login Open-Source Bilingual Translator for Chrome, Edge, and Firefox",
+    "status": "draft_pending",
+    "url": "https://medium.com/p/2f9a898586d9/edit"
+  }
+]

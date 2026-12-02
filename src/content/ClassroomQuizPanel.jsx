@@ -516,10 +516,10 @@ export const ClassroomQuizPanel = React.forwardRef(function ClassroomQuizPanel(
         </div>
       </div>
 
-      {/* Blackboard Main Body */}
+      {/* Deep-Blue Quiz Board Main Body */}
       <div
         className={`ndt-cls-body ${
-          !subState.loading && !hasSubError ? "is-blackboard" : ""
+          !subState.loading && !hasSubError ? "is-blackboard is-quiz-board" : ""
         }`}
       >
         {/* 1. Subtitles Loading */}
