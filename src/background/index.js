@@ -924,7 +924,14 @@ function setupContextMenus() {
   return contextMenuSetupChain;
 }
 
-chrome.runtime.onInstalled.addListener(setupContextMenus);
+chrome.runtime.onInstalled.addListener((details) => {
+  setupContextMenus();
+  if (details?.reason === "install") {
+    const extApi = typeof browser !== "undefined" ? browser : chrome;
+    const welcomeUrl = extApi.runtime.getURL("welcome.html");
+    extApi.tabs.create({ url: welcomeUrl }).catch(noop);
+  }
+});
 chrome.runtime.onStartup.addListener(setupContextMenus);
 subscribeUiLocale(() => {
   setupContextMenus();

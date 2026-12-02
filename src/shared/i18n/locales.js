@@ -14,6 +14,21 @@ export const UI_LOCALE_TO_BCP47 = Object.fromEntries(
   UI_LANGUAGES.map((item) => [item.code, item.bcp47])
 );
 
+export const UI_LOCALE_TO_TARGET_LANG = {
+  zh: { destination: "中文(简体)", secondDestination: "英语" },
+  en: { destination: "英语", secondDestination: "中文(简体)" },
+  es: { destination: "西班牙语", secondDestination: "英语" },
+  fr: { destination: "法语", secondDestination: "英语" },
+  de: { destination: "德语", secondDestination: "英语" },
+  ja: { destination: "日语", secondDestination: "英语" },
+  ko: { destination: "韩语", secondDestination: "英语" },
+};
+
+export function getDefaultTargetLanguagesForLocale(locale) {
+  const normalized = normalizeUiLocale(locale) || "en";
+  return UI_LOCALE_TO_TARGET_LANG[normalized] || UI_LOCALE_TO_TARGET_LANG.en;
+}
+
 export function normalizeUiLocale(raw) {
   if (!raw || typeof raw !== "string") return null;
   const lower = raw.trim().toLowerCase().replace(/_/g, "-");

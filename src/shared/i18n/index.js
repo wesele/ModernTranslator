@@ -3,8 +3,10 @@ import {
   UI_LANGUAGES,
   SUPPORTED_UI_LOCALE_CODES,
   UI_LOCALE_TO_BCP47,
+  UI_LOCALE_TO_TARGET_LANG,
   normalizeUiLocale,
   detectDefaultUiLocale,
+  getDefaultTargetLanguagesForLocale,
 } from "./locales.js";
 import { MESSAGES } from "./messages.js";
 import {
@@ -182,7 +184,9 @@ export {
   UI_LANGUAGES,
   SUPPORTED_UI_LOCALE_CODES,
   UI_LOCALE_TO_BCP47,
+  UI_LOCALE_TO_TARGET_LANG,
   normalizeUiLocale,
   detectDefaultUiLocale,
+  getDefaultTargetLanguagesForLocale,
   getLanguageBcp47,
 };

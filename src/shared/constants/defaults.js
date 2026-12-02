@@ -9,10 +9,17 @@ import {
   DEFAULT_OFFICIAL_LLM_MAX_CONCURRENCY,
   OFFICIAL_LLM_BASE_URL,
 } from "../openaiUtils.js";
-import { detectDefaultUiLocale } from "../i18n/locales.js";
+import {
+  detectDefaultUiLocale,
+  getDefaultTargetLanguagesForLocale,
+} from "../i18n/locales.js";
+
+const initialUiLocale = detectDefaultUiLocale();
+const initialTargetLangs = getDefaultTargetLanguagesForLocale(initialUiLocale);
 
 const defaultOptions = {
-  uiLanguage: detectDefaultUiLocale(),
+  uiLanguage: initialUiLocale,
+  onboardingCompleted: false,
   multiClick: "close",
   button: true,
   buttonAutoClose: true,
@@ -49,15 +56,15 @@ const defaultOptions = {
   darkMode: "system",
   width: 290,
   source: "",
-  destination: "中文(简体)",
-  secondDestination: "英语",
+  destination: initialTargetLangs.destination,
+  secondDestination: initialTargetLangs.secondDestination,
   secondDestinationLatestSource: false,
   autoPlay: false,
   autoCopy: false,
   selectedAPIs: ["Microsoft", "GoogleWeb"],
   collapsedAPIs: [],
   recentUseLangFrom: [""],
-  recentUseLangTo: ["中文(简体)"],
+  recentUseLangTo: [initialTargetLangs.destination],
   tipPanelSettingsClosed: false,
   panelSize: "small",
   panelCustomStyle: "",
@@ -87,7 +94,7 @@ const defaultOptions = {
   customAPINames: [],
   contextMenus: $,
   pageTrsSource: "",
-  pageTrsDest: ["中文(简体)"],
+  pageTrsDest: [initialTargetLangs.destination],
   pageTrsPanelPos: "bottom-right",
   officialLLMBaseUrl: OFFICIAL_LLM_BASE_URL,
   officialLLMKey: "",

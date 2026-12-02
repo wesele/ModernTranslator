@@ -101,6 +101,7 @@ function createBuildOptions(target, outDir) {
     yt_hook: path.join(srcDir, "entries/youtubeMainHook.js"),
     p: path.join(srcDir, "entries/popup.jsx"),
     s: path.join(srcDir, "entries/settings.jsx"),
+    w: path.join(srcDir, "entries/welcome.jsx"),
   };
   if (target === "chrome") {
     entryPoints.o = path.join(srcDir, "entries/offscreen.js");
