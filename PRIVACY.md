@@ -1,6 +1,6 @@
 # 隐私政策 / Privacy Policy — 无登翻译 (Modern Translator)
 
-最近更新 / Last Updated: 2026-11-27（适用于 v1.1.0 / Applies to v1.1.0）
+最近更新 / Last Updated: 2026-12-04（适用于 v1.1.3 / Applies to v1.1.3）
 
 ---
 
@@ -10,7 +10,7 @@
 
 ### 1. 我们处理哪些数据
 - **待翻译文本与语言配置**：仅当您主动触发划词翻译、快捷键翻译、右键菜单翻译或网页全文翻译时，扩展会将您选中的文本或当前页面需要翻译的段落文本发送至您所选用的翻译服务。
-- **视频字幕（视频语言课堂）**：仅当您在 YouTube 或哔哩哔哩（B站）视频页主动打开“语言课堂”或使用播放器字幕跳转/复读时，扩展才会获取**当前视频**的标题与字幕轨道；点击生成课前预习时，会把字幕文本发送至您选定的大模型，用于提取难词与生成学习卡片。扩展不会获取您的观看历史、账号信息或其他视频的数据。
+- **视频字幕（视频语言课堂）**：仅当您在 YouTube 或哔哩哔哩（B站）视频页主动打开“语言课堂”或使用播放器字幕跳转/复读时，扩展才会获取**当前视频**的标题与字幕轨道；点击生成课前预习或观影后测验时，会把字幕文本发送至您选定的大模型，用于提取难词、生成学习卡片或测验题目。扩展不会获取您的观看历史、账号信息或其他视频的数据。
 - **单词本**：您在语言课堂中主动收藏的单词、短语及其译文、例句，仅保存在本地浏览器的 `chrome.storage.local`（`ndtVocabularyBook`）中，不会上传到任何服务器；您可在扩展内随时删除、清空或导出（TSV）。
 - **扩展配置与 API 密钥**：您的语言偏好、界面样式、自定义 OpenAI 兼容接口地址及 API Key 仅保存在您本地浏览器的 `chrome.storage.local` 中，不会上传到任何与翻译请求无关的服务器。
 - **临时会话状态**：整页自动翻译的标签页/窗口状态仅保存在本地浏览器的 `chrome.storage.session` 中，随浏览器会话结束自动清除。
@@ -51,7 +51,7 @@
 
 ### 1. Data We Process
 - **Text to Translate**: Only when you explicitly trigger a selection translation, context menu action, shortcut, or full-page translation does the extension send the selected text or visible page paragraphs to your chosen translation provider.
-- **Video Subtitles (Language Classroom)**: Only when you use the player subtitle repeat controls or explicitly open the Language Classroom on a YouTube or Bilibili video page does the extension retrieve the title and subtitle tracks of **the current video**; when you generate pre-study cards, the subtitle text is sent to your chosen LLM to extract difficult vocabulary and study notes. Your watch history, account data, and other videos are never accessed.
+- **Video Subtitles (Language Classroom)**: Only when you use the player subtitle repeat controls or explicitly open the Language Classroom on a YouTube or Bilibili video page does the extension retrieve the title and subtitle tracks of **the current video**; when you generate pre-study cards or post-watch quizzes, the subtitle text is sent to your chosen LLM to extract difficult vocabulary, study notes, or quiz questions. Your watch history, account data, and other videos are never accessed.
 - **Wordbook**: Words, phrases, translations, and example sentences you explicitly save from the Language Classroom are stored only locally in `chrome.storage.local` (`ndtVocabularyBook`) and are never uploaded. You can delete, clear, or export them (TSV) at any time.
 - **Settings & API Keys**: Your preferences, custom OpenAI-compatible endpoints, and API keys are stored locally in your browser via `chrome.storage.local` and are never transmitted to unrelated servers.
 - **Transient Session State**: Active tab/window auto-translation states are held locally in `chrome.storage.session` and cleared automatically when the browser session ends.

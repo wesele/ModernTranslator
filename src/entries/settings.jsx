@@ -16,9 +16,8 @@ import {
   MIN_LLM_MAX_CONCURRENCY,
   OFFICIAL_LLM_ID,
   OFFICIAL_LLM_BASE_URL,
-  OFFICIAL_LLM_PORTAL_URL,
-  fetchOfficialQuotaRmb,
-  formatQuotaRmb,
+  getOfficialLlmPortalUrl,
+  fetchOfficialQuota,
   normalizeLlmConcurrency,
   resolveOfficialQuotaOrigin,
 } from "../shared/openaiUtils.js";
@@ -43,6 +42,7 @@ import {
   TEST_PROBE_BY_LOCALE,
   runOpenAIConnectionTest,
 } from "../components/ModelSelectorDropdown.jsx";
+import { OfficialQuotaButton } from "../components/OfficialQuotaButton.jsx";
 import { UiLanguageSelect } from "../components/UiLanguageSelect.jsx";
 import { UI_LOCALE_TO_BCP47, useI18n } from "../shared/i18n/index.js";
 import {
@@ -500,7 +500,7 @@ function SettingsApp() {
       });
 
       try {
-        const data = await fetchOfficialQuotaRmb({
+        const data = await fetchOfficialQuota({
           baseUrl: targetBaseUrl,
           apiKey: trimmedKey,
           signal: controller.signal,
@@ -837,35 +837,15 @@ function SettingsApp() {
 
             <div className="inspector-header-actions">
               {officialQuota.data && (
-                <button
-                  type="button"
-                  className={`official-quota-pill ${
-                    !officialQuota.data.unlimitedQuota && officialQuota.data.rmb <= 0
-                      ? "is-empty"
-                      : ""
-                  }`}
-                  onClick={() => refreshOfficialQuota()}
-                  disabled={officialQuota.loading}
-                  title={
-                    officialQuota.data.unlimitedQuota
-                      ? t("settings.quotaUnlimitedTooltip")
-                      : t("settings.quotaLimitedTooltip", {
-                          total: officialQuota.data.totalAvailable.toLocaleString(),
-                          rate: officialQuota.data.usdExchangeRate,
-                        })
-                  }
-                >
-                  <span className="official-quota-label">{t("settings.quotaLabel")}</span>
-                  <span className="official-quota-value">
-                    {officialQuota.data.unlimitedQuota
-                      ? t("settings.quotaUnlimited")
-                      : formatQuotaRmb(officialQuota.data.rmb)}
-                  </span>
-                </button>
+                <OfficialQuotaButton
+                  quota={officialQuota.data}
+                  loading={officialQuota.loading}
+                  onRefresh={() => refreshOfficialQuota()}
+                />
               )}
               <a
                 className="free-get-btn"
-                href={OFFICIAL_LLM_PORTAL_URL}
+                href={getOfficialLlmPortalUrl(locale)}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -884,7 +864,7 @@ function SettingsApp() {
               onTogglePageDefault={() => togglePageDefault(OFFICIAL_LLM_ID)}
             />
 
-            <div className="field-card">
+            <div className="field-card llm-fields">
               <div className="field-block">
                 <div className="field-head">
                   <label className="field-title">{t("settings.baseUrlLabel")}</label>
@@ -910,15 +890,15 @@ function SettingsApp() {
               </div>
 
               <div className="field-block">
-                <label className="field-title">API Key</label>
+                <label className="field-title">{t("settings.apiKeyLabel")}</label>
                 <SecretKeyInput
                   value={officialKey}
-                  placeholder="sk-..."
+                  placeholder={t("onboarding.s4KeyPlaceholder")}
                   onChange={(val) => updateStorage({ officialLLMKey: val.trim() })}
                 />
               </div>
 
-              <div className="field-block">
+              <div className="field-block is-full-width">
                 <label className="field-title">{t("settings.modelLabel")}</label>
                 <div className="model-test-row">
                   <ModelSelectorDropdown
@@ -955,12 +935,13 @@ function SettingsApp() {
                 {renderTestStatus(OFFICIAL_LLM_ID)}
               </div>
 
-              <div className="field-block">
+              <div className="field-block is-full-width">
                 <div className="field-head">
                   <span className="field-title">{t("settings.promptLabel")}</span>
                   <button
                     type="button"
                     className="field-action-link"
+                    aria-expanded={showPromptEditor}
                     onClick={() => setShowPromptEditor((v) => !v)}
                   >
                     {showPromptEditor
@@ -1223,7 +1204,7 @@ function SettingsApp() {
               onTogglePageDefault={() => togglePageDefault(svc.id)}
             />
 
-            <div className="field-card">
+            <div className="field-card llm-fields">
               <div className="field-block">
                 <label className="field-title">{t("settings.customNameLabel")}</label>
                 <input
@@ -1248,7 +1229,7 @@ function SettingsApp() {
               </div>
 
               <div className="field-block">
-                <label className="field-title">API Key</label>
+                <label className="field-title">{t("settings.apiKeyLabel")}</label>
                 <SecretKeyInput
                   value={svc.apiKey || ""}
                   placeholder={t("settings.customApiKeyPlaceholder")}
@@ -1256,7 +1237,7 @@ function SettingsApp() {
                 />
               </div>
 
-              <div className="field-block">
+              <div className="field-block is-full-width">
                 <label className="field-title">{t("settings.modelLabel")}</label>
                 <div className="model-test-row">
                   <ModelSelectorDropdown
@@ -1284,12 +1265,13 @@ function SettingsApp() {
                 {renderTestStatus(svc.id)}
               </div>
 
-              <div className="field-block">
+              <div className="field-block is-full-width">
                 <div className="field-head">
                   <span className="field-title">{t("settings.promptLabel")}</span>
                   <button
                     type="button"
                     className="field-action-link"
+                    aria-expanded={showPromptEditor}
                     onClick={() => setShowPromptEditor((v) => !v)}
                   >
                     {showPromptEditor
@@ -1380,42 +1362,6 @@ function SettingsApp() {
 
     return (
       <>
-        <div className="inspector-header">
-          <div className="inspector-title-wrap">
-            <div className="inspector-icon wb-inspector-icon">
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <path
-                  d="M10 2.4l2.3 4.65 5.13.75-3.71 3.62.88 5.11L10 14.12l-4.6 2.41.88-5.11-3.71-3.62 5.13-.75L10 2.4z"
-                  fill="#f97316"
-                  stroke="#f97316"
-                  strokeWidth="1.2"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-            <div>
-              <div className="inspector-heading-row">
-                <h1 className="inspector-heading">{t("wordbook.settingsHeading")}</h1>
-                <span className="inspector-badge is-ready">
-                  {t("wordbook.itemCountBadge", { count: wordbook.items.length })}
-                </span>
-              </div>
-              <p className="inspector-subtitle">{t("wordbook.settingsSubtitle")}</p>
-            </div>
-          </div>
-
-          <div className="inspector-header-actions">
-            <button
-              type="button"
-              className="ndt-btn"
-              disabled={wordbook.items.length === 0}
-              onClick={handleExportTsv}
-            >
-              {t("wordbook.exportTsvBtn")}
-            </button>
-          </div>
-        </div>
-
         <div className="wb-settings-toolbar">
           <input
             type="text"
@@ -1471,6 +1417,15 @@ function SettingsApp() {
                 </button>
               </div>
             )}
+
+            <button
+              type="button"
+              className="ndt-btn"
+              disabled={wordbook.items.length === 0}
+              onClick={handleExportTsv}
+            >
+              {t("wordbook.exportTsvBtn")}
+            </button>
           </div>
         </div>
 
@@ -1491,140 +1446,124 @@ function SettingsApp() {
   };
 
   const renderOtherSettingsPanel = () => (
-    <>
-      <div className="inspector-header">
-        <div className="inspector-title-wrap">
-          <div className="inspector-icon">
-            <Icon icon="cog" size={18} />
-          </div>
-          <div>
-            <div className="inspector-heading-row">
-              <h1 className="inspector-heading">{t("settings.otherTitle")}</h1>
+    <div className="settings-form">
+      <section className="other-settings-section">
+        <div className="other-section-title">{t("settings.otherVideoSection")}</div>
+        <div className="other-switch-list">
+          <div className="usage-row is-feature-row">
+            <div className="feature-row-left">
+              <span className="feature-row-icon is-bilibili" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M6.5 3.5L8.6 5.6M13.5 3.5L11.4 5.6"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                  <rect
+                    x="2.8"
+                    y="5.6"
+                    width="14.4"
+                    height="10.6"
+                    rx="2.6"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                  />
+                  <path
+                    d="M7.3 9.5v2.2M12.7 9.5v2.2"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
+              <div className="usage-row-text">
+                <span className="usage-row-title">{t("settings.bilibiliIntegrationTitle")}</span>
+                <span className="usage-row-desc">{t("settings.bilibiliIntegrationDesc")}</span>
+              </div>
             </div>
-            <p className="inspector-subtitle">{t("settings.otherSubtitle")}</p>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={bilibiliVideoIntegration}
+              aria-label={t("settings.bilibiliIntegrationTitle")}
+              className={`ndt-switch ${bilibiliVideoIntegration ? "is-checked" : ""}`}
+              onClick={() =>
+                updateStorage({ bilibiliVideoIntegration: !bilibiliVideoIntegration })
+              }
+            />
+          </div>
+
+          <div className="usage-row is-feature-row">
+            <div className="feature-row-left">
+              <span className="feature-row-icon is-youtube" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <rect
+                    x="2.4"
+                    y="4.6"
+                    width="15.2"
+                    height="10.8"
+                    rx="3"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                  />
+                  <path d="M8.5 7.7L13 10L8.5 12.3V7.7Z" fill="currentColor" />
+                </svg>
+              </span>
+              <div className="usage-row-text">
+                <span className="usage-row-title">{t("settings.youtubeIntegrationTitle")}</span>
+                <span className="usage-row-desc">{t("settings.youtubeIntegrationDesc")}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={youtubeVideoIntegration}
+              aria-label={t("settings.youtubeIntegrationTitle")}
+              className={`ndt-switch ${youtubeVideoIntegration ? "is-checked" : ""}`}
+              onClick={() =>
+                updateStorage({ youtubeVideoIntegration: !youtubeVideoIntegration })
+              }
+            />
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="settings-form">
-        <section className="other-settings-section">
-          <div className="other-section-title">{t("settings.otherVideoSection")}</div>
-          <div className="other-switch-list">
-            <div className="usage-row is-feature-row">
-              <div className="feature-row-left">
-                <span className="feature-row-icon is-bilibili" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                    <path
-                      d="M6.5 3.5L8.6 5.6M13.5 3.5L11.4 5.6"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                    />
-                    <rect
-                      x="2.8"
-                      y="5.6"
-                      width="14.4"
-                      height="10.6"
-                      rx="2.6"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                    />
-                    <path
-                      d="M7.3 9.5v2.2M12.7 9.5v2.2"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </span>
-                <div className="usage-row-text">
-                  <span className="usage-row-title">{t("settings.bilibiliIntegrationTitle")}</span>
-                  <span className="usage-row-desc">{t("settings.bilibiliIntegrationDesc")}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={bilibiliVideoIntegration}
-                aria-label={t("settings.bilibiliIntegrationTitle")}
-                className={`ndt-switch ${bilibiliVideoIntegration ? "is-checked" : ""}`}
-                onClick={() =>
-                  updateStorage({ bilibiliVideoIntegration: !bilibiliVideoIntegration })
-                }
-              />
-            </div>
+      <section className="other-settings-section">
+        <div className="other-section-title">{t("settings.otherClassroomSection")}</div>
+        <div className="other-switch-list">
+          <OtherNumericSettingRow
+            icon={<Icon icon="list-columns" size={16} />}
+            title={t("settings.classroomBatchMaxCuesTitle")}
+            description={t("settings.classroomBatchMaxCuesDesc", {
+              defaultCount: DEFAULT_CLASSROOM_BATCH_MAX_CUES,
+            })}
+            value={classroomBatchMaxCues}
+            defaultValue={DEFAULT_CLASSROOM_BATCH_MAX_CUES}
+            min={MIN_CLASSROOM_BATCH_MAX_CUES}
+            max={MAX_CLASSROOM_BATCH_MAX_CUES}
+            step={50}
+            unit={t("settings.cuesUnit")}
+            onChange={(val) => updateStorage({ classroomBatchMaxCues: val })}
+          />
 
-            <div className="usage-row is-feature-row">
-              <div className="feature-row-left">
-                <span className="feature-row-icon is-youtube" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                    <rect
-                      x="2.4"
-                      y="4.6"
-                      width="15.2"
-                      height="10.8"
-                      rx="3"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                    />
-                    <path d="M8.5 7.7L13 10L8.5 12.3V7.7Z" fill="currentColor" />
-                  </svg>
-                </span>
-                <div className="usage-row-text">
-                  <span className="usage-row-title">{t("settings.youtubeIntegrationTitle")}</span>
-                  <span className="usage-row-desc">{t("settings.youtubeIntegrationDesc")}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={youtubeVideoIntegration}
-                aria-label={t("settings.youtubeIntegrationTitle")}
-                className={`ndt-switch ${youtubeVideoIntegration ? "is-checked" : ""}`}
-                onClick={() =>
-                  updateStorage({ youtubeVideoIntegration: !youtubeVideoIntegration })
-                }
-              />
-            </div>
-          </div>
-        </section>
-
-        <section className="other-settings-section">
-          <div className="other-section-title">{t("settings.otherClassroomSection")}</div>
-          <div className="other-switch-list">
-            <OtherNumericSettingRow
-              icon={<Icon icon="list-columns" size={16} />}
-              title={t("settings.classroomBatchMaxCuesTitle")}
-              description={t("settings.classroomBatchMaxCuesDesc", {
-                defaultCount: DEFAULT_CLASSROOM_BATCH_MAX_CUES,
-              })}
-              value={classroomBatchMaxCues}
-              defaultValue={DEFAULT_CLASSROOM_BATCH_MAX_CUES}
-              min={MIN_CLASSROOM_BATCH_MAX_CUES}
-              max={MAX_CLASSROOM_BATCH_MAX_CUES}
-              step={50}
-              unit={t("settings.cuesUnit")}
-              onChange={(val) => updateStorage({ classroomBatchMaxCues: val })}
-            />
-
-            <OtherNumericSettingRow
-              icon={<Icon icon="document" size={16} />}
-              title={t("settings.classroomBatchMaxCharsTitle")}
-              description={t("settings.classroomBatchMaxCharsDesc", {
-                defaultCount: DEFAULT_CLASSROOM_BATCH_MAX_CHARS,
-              })}
-              value={classroomBatchMaxChars}
-              defaultValue={DEFAULT_CLASSROOM_BATCH_MAX_CHARS}
-              min={MIN_CLASSROOM_BATCH_MAX_CHARS}
-              max={MAX_CLASSROOM_BATCH_MAX_CHARS}
-              step={1000}
-              unit={t("settings.charsUnit")}
-              onChange={(val) => updateStorage({ classroomBatchMaxChars: val })}
-            />
-          </div>
-        </section>
-      </div>
-    </>
+          <OtherNumericSettingRow
+            icon={<Icon icon="document" size={16} />}
+            title={t("settings.classroomBatchMaxCharsTitle")}
+            description={t("settings.classroomBatchMaxCharsDesc", {
+              defaultCount: DEFAULT_CLASSROOM_BATCH_MAX_CHARS,
+            })}
+            value={classroomBatchMaxChars}
+            defaultValue={DEFAULT_CLASSROOM_BATCH_MAX_CHARS}
+            min={MIN_CLASSROOM_BATCH_MAX_CHARS}
+            max={MAX_CLASSROOM_BATCH_MAX_CHARS}
+            step={1000}
+            unit={t("settings.charsUnit")}
+            onChange={(val) => updateStorage({ classroomBatchMaxChars: val })}
+          />
+        </div>
+      </section>
+    </div>
   );
 
   const handleSelectTopTab = (nextTab) => {
@@ -1750,7 +1689,7 @@ function SettingsApp() {
         </div>
 
         {topTab === TOP_TAB_LLM && (
-          <div className="ndt-workspace-shell">
+          <div className="ndt-workspace-shell llm-workspace">
             <aside className="service-rail" aria-label={t("settings.railLabel")}>
               <div className="rail-section">
                 <div className="rail-section-header">
@@ -1896,13 +1835,17 @@ function SettingsApp() {
 
         {topTab === TOP_TAB_WORDBOOK && (
           <div className="ndt-workspace-shell is-single">
-            <main className="service-inspector is-standalone">{renderWordbookPanel()}</main>
+            <main className="service-inspector is-standalone" aria-label={t("settings.tabWordbook")}>
+              {renderWordbookPanel()}
+            </main>
           </div>
         )}
 
         {topTab === TOP_TAB_OTHER && (
           <div className="ndt-workspace-shell is-single">
-            <main className="service-inspector is-standalone">{renderOtherSettingsPanel()}</main>
+            <main className="service-inspector is-standalone" aria-label={t("settings.tabOther")}>
+              {renderOtherSettingsPanel()}
+            </main>
           </div>
         )}
       </div>

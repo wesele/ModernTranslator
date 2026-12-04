@@ -110,13 +110,14 @@ body {
 }
 
 .ndt-settings-page {
-  min-height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
 
 /* Top bar */
 .ndt-topbar {
+  flex: none;
   position: sticky;
   top: 0;
   z-index: 20;
@@ -262,13 +263,17 @@ body {
 /* Main Workspace */
 .ndt-workspace-wrap {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  max-width: 1040px;
-  margin: 16px auto 36px;
+  max-width: 1160px;
+  margin: 12px auto 20px;
   padding: 0 20px;
 }
 
 .ndt-page-tabs-bar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -348,17 +353,48 @@ body.bp6-dark .ndt-page-tab-badge {
 }
 
 .ndt-workspace-shell {
+  flex: 1;
   display: grid;
-  grid-template-columns: 276px minmax(0, 1fr);
-  min-height: 580px;
+  grid-template-columns: clamp(190px, 20vw, 244px) minmax(0, 1fr);
+  min-height: 0;
   background-color: var(--ndt-bg-window);
   border-radius: 12px;
   box-shadow: var(--ndt-shadow-shell);
-  overflow: visible;
+  overflow: auto;
 }
 
 .ndt-workspace-shell.is-single {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.llm-workspace .service-inspector {
+  gap: clamp(12px, 2.4vh, 24px);
+}
+
+.llm-workspace .service-cache-bar {
+  margin-top: auto;
+}
+
+.field-card.llm-fields {
+  flex-flow: row wrap;
+  align-items: end;
+  gap: 15px 20px;
+}
+
+.llm-fields > .field-block {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+
+.llm-fields > .is-full-width {
+  flex-basis: 100%;
+}
+
+@media (min-width: 781px) {
+  .service-rail,
+  .service-inspector {
+    overflow-y: auto;
+  }
 }
 
 /* Left Rail */
@@ -1818,17 +1854,40 @@ body.bp6-dark .model-health-bar.is-empty {
 
   .ndt-page-tab {
     flex: 1 1 0;
-    padding: 0 10px;
+    min-width: 0;
+    height: auto;
+    min-height: 34px;
+    padding: 4px 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .ndt-workspace-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .llm-workspace {
+    grid-template-rows: auto 1fr;
   }
 
   .service-rail {
     border-right: none;
     border-bottom: 1px solid var(--ndt-border);
     border-radius: 12px 12px 0 0;
+  }
+
+  .llm-workspace .rail-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  }
+
+  .llm-workspace .service-rail {
+    gap: 6px;
+    padding-block: 8px;
+  }
+
+  .llm-workspace .rail-item {
+    padding-block: 5px;
   }
 
   .inspector-header {
@@ -1848,6 +1907,31 @@ body.bp6-dark .model-health-bar.is-empty {
   .usage-merged-cell + .usage-merged-cell {
     border-left: none;
     border-top: 1px solid var(--ndt-border-subtle);
+  }
+}
+
+@media (max-width: 700px) {
+  .ndt-topbar {
+    height: auto;
+  }
+
+  .ndt-topbar-inner {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-block: 6px;
+  }
+
+  .ndt-topbar-left {
+    max-width: 100%;
+  }
+
+  .ndt-topbar-pill {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ndt-topbar-right {
+    margin-left: auto;
   }
 }
 
@@ -1972,13 +2056,17 @@ body.bp6-dark .feature-row-icon.is-youtube {
 }
 
 /* Wordbook Inspector in Settings */
+.service-inspector:has(> .wb-settings-toolbar) {
+  padding-top: 12px;
+  gap: 12px;
+}
+
 .wb-settings-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
 }
 
 .wb-settings-toolbar-right {
@@ -2016,8 +2104,7 @@ body.bp6-dark .feature-row-icon.is-youtube {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: clamp(540px, calc(100vh - 300px), 740px);
-  min-height: 480px;
+  flex: 1 0 250px;
   border-radius: 14px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -2029,12 +2116,6 @@ body.bp6-dark .feature-row-icon.is-youtube {
   );
   color: var(--bb-text);
   box-shadow: inset 0 6px 20px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-.wb-settings-board.is-grid-mode {
-  height: auto;
-  min-height: 420px;
-  max-height: none;
 }
 
 .wb-settings-board .ndt-cls-center-stage {

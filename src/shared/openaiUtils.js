@@ -9,6 +9,12 @@ export const DEFAULT_CUSTOM_LLM_MAX_CONCURRENCY = 4;
 export const MIN_LLM_MAX_CONCURRENCY = 1;
 export const MAX_LLM_MAX_CONCURRENCY = 32;
 
+export function getOfficialLlmPortalUrl(uiLocale) {
+  const url = new URL(OFFICIAL_LLM_PORTAL_URL);
+  url.searchParams.set("ndtLang", uiLocale === "zh" ? "zh" : "en");
+  return url.href;
+}
+
 export function normalizeLlmConcurrency(
   value,
   fallback = DEFAULT_CUSTOM_LLM_MAX_CONCURRENCY
@@ -193,18 +199,11 @@ export function resolveOfficialQuotaOrigin(rawBaseUrl) {
   }
 }
 
-export function formatQuotaRmb(rmb) {
-  if (!Number.isFinite(rmb) || rmb <= 0) {
-    return "¥0.0000";
-  }
-  return `¥${rmb.toFixed(4)}`;
-}
-
 /**
- * Fetch remaining RMB quota for an official New-API compatible key via
+ * Fetch remaining quota for an official New-API compatible key via
  * `/api/usage/token/` and `/api/status`.
  */
-export async function fetchOfficialQuotaRmb({ baseUrl, apiKey, signal } = {}) {
+export async function fetchOfficialQuota({ baseUrl, apiKey, signal } = {}) {
   const trimmedKey = String(apiKey || "").trim();
   if (!trimmedKey) {
     throw new Error(t("error.quotaMissingKey"));
@@ -270,20 +269,12 @@ export async function fetchOfficialQuotaRmb({ baseUrl, apiKey, signal } = {}) {
     throw new Error(await readApiErrorDetail(statusRes));
   }
 
-  if (!unlimitedQuota && (!Number.isFinite(usdExchangeRate) || usdExchangeRate <= 0)) {
-    throw new Error(t("error.quotaNoRate"));
-  }
-
-  const rmb = unlimitedQuota
-    ? null
-    : (Math.max(0, totalAvailable) / quotaPerUnit) * usdExchangeRate;
-
   return {
     origin,
     unlimitedQuota,
     totalAvailable: Number.isFinite(totalAvailable) ? totalAvailable : 0,
     quotaPerUnit,
     usdExchangeRate,
-    rmb,
+    usd: unlimitedQuota ? null : Math.max(0, totalAvailable) / quotaPerUnit,
   };
 }

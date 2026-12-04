@@ -10,9 +10,8 @@ import { g2 as defaultOptions } from "../shared/constants/defaults.js";
 import {
   OFFICIAL_LLM_BASE_URL,
   OFFICIAL_LLM_ID,
-  OFFICIAL_LLM_PORTAL_URL,
-  fetchOfficialQuotaRmb,
-  formatQuotaRmb,
+  getOfficialLlmPortalUrl,
+  fetchOfficialQuota,
 } from "../shared/openaiUtils.js";
 import {
   fetchOfficialModelPerfDetail,
@@ -24,6 +23,7 @@ import {
   SecretKeyInput,
   runOpenAIConnectionTest,
 } from "../components/ModelSelectorDropdown.jsx";
+import { OfficialQuotaButton } from "../components/OfficialQuotaButton.jsx";
 import { UiLanguageSelect } from "../components/UiLanguageSelect.jsx";
 import {
   UI_LOCALE_TO_BCP47,
@@ -152,7 +152,7 @@ function WelcomeApp() {
       quotaAbortRef.current = controller;
       setOfficialQuota((prev) => ({ ...prev, loading: true, error: "" }));
       try {
-        const data = await fetchOfficialQuotaRmb({
+        const data = await fetchOfficialQuota({
           baseUrl: officialBaseUrl,
           apiKey: targetKey,
           signal: controller.signal,
@@ -595,35 +595,15 @@ function WelcomeApp() {
 
         <div className="ndt-sponsor-header-actions">
           {officialQuota.data && (
-            <button
-              type="button"
-              className={`official-quota-pill ${
-                !officialQuota.data.unlimitedQuota && officialQuota.data.rmb <= 0
-                  ? "is-empty"
-                  : ""
-              }`}
-              onClick={() => refreshOfficialQuota()}
-              disabled={officialQuota.loading}
-              title={
-                officialQuota.data.unlimitedQuota
-                  ? t("settings.quotaUnlimitedTooltip")
-                  : t("settings.quotaLimitedTooltip", {
-                      total: officialQuota.data.totalAvailable.toLocaleString(),
-                      rate: officialQuota.data.usdExchangeRate,
-                    })
-              }
-            >
-              <span className="official-quota-label">{t("settings.quotaLabel")}</span>
-              <span className="official-quota-value">
-                {officialQuota.data.unlimitedQuota
-                  ? t("settings.quotaUnlimited")
-                  : formatQuotaRmb(officialQuota.data.rmb)}
-              </span>
-            </button>
+            <OfficialQuotaButton
+              quota={officialQuota.data}
+              loading={officialQuota.loading}
+              onRefresh={() => refreshOfficialQuota()}
+            />
           )}
           <a
             className="ndt-sponsor-get-btn"
-            href={OFFICIAL_LLM_PORTAL_URL}
+            href={getOfficialLlmPortalUrl(locale)}
             target="_blank"
             rel="noreferrer"
           >

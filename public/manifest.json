@@ -34,6 +34,10 @@
       }
    },
    "content_scripts": [ {
+      "js": [ "portal-language.js" ],
+      "matches": [ "https://api.19781018.xyz/?ndtLang=*" ],
+      "run_at": "document_start"
+   }, {
       "js": [ "yt_hook.js" ],
       "matches": [ "*://*.youtube.com/*" ],
       "run_at": "document_start",
@@ -72,7 +76,7 @@
       "page": "settings.html"
    },
    "permissions": [ "contextMenus", "storage", "clipboardWrite", "offscreen", "declarativeNetRequestWithHostAccess", "scripting" ],
-   "version": "1.1.2",
+   "version": "1.1.3",
    "web_accessible_resources": [ {
       "matches": [ "<all_urls>" ],
       "resources": [ "normalize.css", "blueprint.css", "blueprint-select.css", "lang-select.css", "google-engine.svg", "microsoft-engine.svg", "custom-llm.svg", "official-llm.svg", "logo.png", "logodark.png", "logowhite36.png", "icons/icon48.png" ]

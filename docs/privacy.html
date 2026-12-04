@@ -60,7 +60,7 @@
 <body>
   <main>
     <h1>隐私政策 / Privacy Policy — 无登翻译 (Modern Translator)</h1>
-    <p class="meta">最近更新 / Last Updated: 2026-11-27（适用于 v1.1.0 / Applies to v1.1.0）</p>
+    <p class="meta">最近更新 / Last Updated: 2026-12-04（适用于 v1.1.3 / Applies to v1.1.3）</p>
 
     <h2>中文隐私政策</h2>
     <p><strong>无登翻译（Modern Translator，简称 ModernTrans）</strong> 是一款由个人非营利开发者（EU DSA 下的 Non-Trader 非商业主体）维护的完全免费、公益性质开源浏览器扩展，无任何商业收费、内购或广告。本扩展尊重并保护您的隐私，仅用于提供网页与视频字幕翻译（划词翻译、网页全文双语对照、视频双语字幕），以及与翻译结果配套的语音朗读和本地生词本功能。</p>
@@ -68,7 +68,7 @@
     <h3>1. 我们处理哪些数据</h3>
     <ul>
       <li><strong>待翻译文本：</strong>仅当您主动触发划词翻译、右键菜单、快捷键或网页全文翻译时，扩展才会将您选中的文本或当前网页需要翻译的段落文本发送至您选定的翻译引擎。</li>
-      <li><strong>视频字幕（视频语言课堂）：</strong>仅当您在 YouTube 或哔哩哔哩（B站）视频页使用字幕复读/跳转或主动打开“语言课堂”时，扩展才会获取<strong>当前视频</strong>的标题与字幕；点击生成课前预习时，会将字幕文本发送至您选定的大模型以提取难词与生成学习卡片；不会获取观看历史、账号信息或其他视频数据。</li>
+      <li><strong>视频字幕（视频语言课堂）：</strong>仅当您在 YouTube 或哔哩哔哩（B站）视频页使用字幕复读/跳转或主动打开“语言课堂”时，扩展才会获取<strong>当前视频</strong>的标题与字幕；点击生成课前预习或观影后测验时，会将字幕文本发送至您选定的大模型以提取难词、生成学习卡片或测验题目；不会获取观看历史、账号信息或其他视频数据。</li>
       <li><strong>单词本：</strong>您在语言课堂中主动收藏的单词、短语、译文与例句仅保存在本地 <code>chrome.storage.local</code>（<code>ndtVocabularyBook</code>），不会上传；可随时删除、清空或导出（TSV）。</li>
       <li><strong>配置与密钥：</strong>您的语言偏好、界面设置、自定义 OpenAI 兼容接口地址与 API Key 仅存储在本地浏览器的 <code>chrome.storage.local</code> 中，不会上传至与翻译无关的服务器。</li>
       <li><strong>临时会话状态：</strong>整页自动翻译的标签页/窗口状态保存在本地浏览器的 <code>chrome.storage.session</code> 中，随会话结束自动销毁。</li>
@@ -110,7 +110,7 @@
     <h3>1. Data Handling</h3>
     <ul>
       <li><strong>Text to Translate:</strong> Only when you explicitly initiate a translation does the extension send the selected text or webpage paragraphs to your chosen translation provider.</li>
-      <li><strong>Video Subtitles (Language Classroom):</strong> Only when you use the player subtitle repeat controls or explicitly open the Language Classroom on a YouTube or Bilibili video page does the extension retrieve the title and subtitles of <strong>the current video</strong>; when generating pre-study cards, the subtitle text is sent to your chosen LLM to extract vocabulary and study notes. Watch history, account data, and other videos are never accessed.</li>
+      <li><strong>Video Subtitles (Language Classroom):</strong> Only when you use the player subtitle repeat controls or explicitly open the Language Classroom on a YouTube or Bilibili video page does the extension retrieve the title and subtitles of <strong>the current video</strong>; when generating pre-study cards or post-watch quizzes, the subtitle text is sent to your chosen LLM to extract vocabulary, study notes, or quiz questions. Watch history, account data, and other videos are never accessed.</li>
       <li><strong>Wordbook:</strong> Words, phrases, translations, and example sentences you explicitly save from the Language Classroom are stored only locally in <code>chrome.storage.local</code> (<code>ndtVocabularyBook</code>) and are never uploaded; you can delete, clear, or export them (TSV) anytime.</li>
       <li><strong>Settings &amp; API Keys:</strong> Preferences, custom endpoints, and API keys are stored locally in <code>chrome.storage.local</code> and are never transmitted to unrelated servers.</li>
       <li><strong>Transient Session State:</strong> Per-tab/window auto-translation states are kept locally in <code>chrome.storage.session</code> and cleared automatically when the session ends.</li>
